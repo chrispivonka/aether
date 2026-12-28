@@ -31,6 +31,63 @@ Success means a centered Aether title and violet sphere appear, the page repaint
 - [aether](crates/desktop/src/main.rs) owns the winit event loop, Servo instance, rendering context and WebView lifetime. Servo wakes the loop and requests redraws. Keep platform handles out of core.
 - Keep privileged controls outside page content. Review process isolation, permissions, certificate failures and storage before enabling untrusted browsing.
 
+## Roadmap
+
+Start with [reproducible builds](https://github.com/chrispivonka/aether/issues/1). Desktop checks and the security review can run in parallel. Mobile work is exploratory. Each issue lists prerequisites and acceptance tests.
+
+<details>
+<summary>01 · Foundation</summary>
+
+- [#1 Lock the Servo build and verify clean desktop builds](https://github.com/chrispivonka/aether/issues/1)
+- [#2 Verify the macOS window lifecycle on Apple silicon](https://github.com/chrispivonka/aether/issues/2)
+- [#3 Validate Windows startup, DPI changes and shutdown](https://github.com/chrispivonka/aether/issues/3)
+- [#4 Exercise Linux rendering under Wayland and X11](https://github.com/chrispivonka/aether/issues/4)
+- [#5 Harden WebView ownership and frame scheduling](https://github.com/chrispivonka/aether/issues/5)
+- [#6 Document Servo security boundaries and gate untrusted navigation](https://github.com/chrispivonka/aether/issues/6)
+
+</details>
+
+<details>
+<summary>02 · Browsing</summary>
+
+- [#7 Route keyboard, pointer, touchpad and IME input to Servo](https://github.com/chrispivonka/aether/issues/7)
+- [#8 Build a native address bar and trusted navigation controls](https://github.com/chrispivonka/aether/issues/8)
+- [#9 Enforce navigation and TLS policies across every entry point](https://github.com/chrispivonka/aether/issues/9)
+- [#10 Implement tabs and per-tab navigation history](https://github.com/chrispivonka/aether/issues/10)
+- [#11 Implement origin-scoped permission prompts and popup controls](https://github.com/chrispivonka/aether/issues/11)
+- [#12 Add keyboard accessibility and native screen reader checks](https://github.com/chrispivonka/aether/issues/12)
+
+</details>
+
+<details>
+<summary>03 · Privacy and data</summary>
+
+- [#13 Create OS-native profile storage and site data controls](https://github.com/chrispivonka/aether/issues/13)
+- [#14 Isolate private windows from persistent sessions](https://github.com/chrispivonka/aether/issues/14)
+- [#15 Add bookmarks, history and opt-in session recovery](https://github.com/chrispivonka/aether/issues/15)
+- [#16 Evaluate and implement tracker and third-party storage controls](https://github.com/chrispivonka/aether/issues/16)
+- [#17 Handle downloads through native save dialogs](https://github.com/chrispivonka/aether/issues/17)
+
+</details>
+
+<details>
+<summary>04 · Release readiness</summary>
+
+- [#18 Automate browser smoke tests and performance baselines](https://github.com/chrispivonka/aether/issues/18)
+- [#19 Produce native desktop preview packages](https://github.com/chrispivonka/aether/issues/19)
+- [#20 Establish signed releases and security update procedures](https://github.com/chrispivonka/aether/issues/20)
+- [#21 Review cross-platform security and compatibility before public alpha](https://github.com/chrispivonka/aether/issues/21)
+
+</details>
+
+<details>
+<summary>05 · Mobile research</summary>
+
+- [#22 Prototype an Android host using the shared Rust core](https://github.com/chrispivonka/aether/issues/22)
+- [#23 Assess iOS and iPadOS engine and distribution options](https://github.com/chrispivonka/aether/issues/23)
+
+</details>
+
 ## Contribute
 
 Start with the [open issues](https://github.com/chrispivonka/aether/issues?q=is%3Aissue+is%3Aopen+sort%3Acreated-asc). Include the OS, architecture and reproduction steps with bug reports. Redact URLs, credentials and profile data.
