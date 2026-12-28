@@ -43,3 +43,9 @@ jobs:
       - run: rustc -Vv
       - run: cargo test --locked -p aether-core
       - run: cargo build --locked -p aether
+      - name: Check macOS startup and shutdown
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          uname -m
+          python3 scripts/smoke.py

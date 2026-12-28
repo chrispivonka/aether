@@ -5,10 +5,11 @@
 // Adapted from Servo v0.9.0, components/servo/examples/winit_minimal.rs.
 #![forbid(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::Rc;
 
+use embedder_traits::LoadStatus;
 use euclid::Scale;
 use servo::{
     InputEvent, Modifiers, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder,
@@ -39,10 +40,21 @@ struct AppState {
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
     window: Window,
+    smoke: bool,
+    frame_ready: Cell<bool>,
 }
 
 impl ::servo::WebViewDelegate for AppState {
+    fn notify_load_status_changed(&self, _: WebView, _: LoadStatus) {
+        self.window.request_redraw();
+    }
+
+    fn notify_page_title_changed(&self, _: WebView, _: Option<String>) {
+        self.window.request_redraw();
+    }
+
     fn notify_new_frame_ready(&self, _: WebView) {
+        self.frame_ready.set(true);
         self.window.request_redraw();
     }
 }
@@ -83,6 +95,8 @@ impl ApplicationHandler<WakerEvent> for App {
 
             let app_state = Rc::new(AppState {
                 window,
+                smoke: std::env::args_os().any(|arg| arg == "--smoke-test"),
+                frame_ready: Cell::new(false),
                 servo,
                 rendering_context,
                 webviews: Default::default(),
@@ -128,8 +142,20 @@ impl ApplicationHandler<WakerEvent> for App {
             }
             WindowEvent::RedrawRequested => {
                 if let Self::Running(state) = self {
-                    state.webviews.borrow().last().unwrap().paint();
+                    let Some(view) = state.webviews.borrow().last().cloned() else {
+                        return;
+                    };
+                    view.paint();
                     state.rendering_context.present();
+                    if state.smoke
+                        && state.frame_ready.get()
+                        && view.load_status() == LoadStatus::Complete
+                        && view.page_title().as_deref() == Some("Aether")
+                    {
+                        println!("AETHER_FRAME_OK");
+                        state.webviews.borrow_mut().clear();
+                        event_loop.exit();
+                    }
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
