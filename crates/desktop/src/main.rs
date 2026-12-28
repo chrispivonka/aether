@@ -56,6 +56,19 @@ struct Display {
 }
 
 impl ::servo::WebViewDelegate for Display {
+    // Servo permits unanswered navigation requests by default.
+    fn request_navigation(&self, _: WebView, request: servo::NavigationRequest) {
+        if aether_core::allows_navigation(&request.url) {
+            request.allow();
+        } else {
+            request.deny();
+        }
+    }
+
+    fn request_permission(&self, _: WebView, request: servo::PermissionRequest) {
+        request.deny();
+    }
+
     fn notify_load_status_changed(&self, _: WebView, _: LoadStatus) {
         self.window.request_redraw();
     }

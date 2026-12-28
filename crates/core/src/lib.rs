@@ -25,6 +25,12 @@ pub fn web_address(input: &str) -> Option<Url> {
     allowed.then_some(url)
 }
 
+/// The desktop prototype has no verified content sandbox yet. Every new
+/// navigation entry point must check this policy before calling Servo.
+pub fn allows_navigation(target: &Url) -> bool {
+    target.scheme() == "data" && target == &start_page()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,5 +64,28 @@ mod tests {
         ] {
             assert!(web_address(input).is_none(), "{input}");
         }
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_bundled_page_is_allowed_during_bootstrap() {
+        assert!(allows_navigation(&start_page()));
+        for input in [
+            "https://example.org/",
+            "http://localhost/",
+            "file:///tmp/index.html",
+            "data:text/html,untrusted",
+            "javascript:alert(1)",
+            "custom:open",
+        ] {
+            assert!(!allows_navigation(&Url::parse(input).unwrap()), "{input}");
+        }
+        let mut changed = start_page();
+        changed.set_query(Some("extra"));
+        assert!(!allows_navigation(&changed));
     }
 }

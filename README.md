@@ -6,6 +6,15 @@ A privacy-first browser experiment for **macOS, Windows and Linux**, written in 
 
 The first build opens a native window and asks Servo to paint a bundled page. Resize the window to exercise the rendering path. There is no address bar or general browsing yet. Treat this as a development prototype and keep sensitive data out of it.
 
+## First usable browser
+
+Aether is a free, open-source project for people who like trying new browser technology. The first desktop proof of concept should let someone open a normal HTTPS site, follow links, use several tabs and return to the previous page. Keep the main controls simple enough for a first-time user.
+
+- **Browsing** — A collapsible sidebar holds vertical tabs and pinned sites. A compact toolbar shows the actual address. The new tab page uses an aurora landscape and a centered search field. Keep native window controls on each OS.
+- **Security and speed** — Verify [content isolation](docs/security.md) before opening untrusted sites. Compare startup, page load, interaction latency, memory and idle CPU with protections enabled. Servo is the first engine to evaluate. Keep browser policy independent of the engine.
+- **Privacy** — Ship strong configurable protection with per-site controls and no telemetry by default. Keep profiles local. No account is required.
+- **Later** — Explore verified decentralized content, offline archives, and eventually device-to-device synchronization. Consider blockchain-backed naming only where it improves a specific task. Exclude cryptocurrency, wallets and payments. No built-in AI. A user-installed extension could provide an integration later.
+
 ## Build locally
 
 Install [rustup](https://rustup.rs/) and Git. The toolchain file selects stable Rust. Servo compiles a large native dependency graph, so allow time and disk space for the first build.
