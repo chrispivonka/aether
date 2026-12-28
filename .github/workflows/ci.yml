@@ -58,6 +58,9 @@ jobs:
           if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
             throw "Aether process survived shutdown"
           }
+      - name: Check diagnostics without a display
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p aether --test startup
       - name: Check X11 startup with software rendering
         if: runner.os == 'Linux'
         timeout-minutes: 2

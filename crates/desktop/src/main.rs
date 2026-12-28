@@ -5,7 +5,7 @@
 // Adapted from Servo v0.9.0, components/servo/examples/winit_minimal.rs.
 #![forbid(unsafe_code)]
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::error::Error;
 use std::rc::Rc;
 
@@ -26,25 +26,36 @@ use winit::window::Window;
 fn main() -> Result<(), Box<dyn Error>> {
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
-        .expect("Failed to install crypto provider");
+        .map_err(|_| "TLS provider already initialized")?;
 
-    let event_loop = EventLoop::with_user_event()
-        .build()
-        .expect("Failed to create EventLoop");
+    let event_loop = EventLoop::with_user_event().build().map_err(|e| {
+        format!("Cannot open the desktop event loop. Check the display session: {e}")
+    })?;
     let mut app = App::new(&event_loop);
-    Ok(event_loop.run_app(&mut app)?)
+    event_loop.run_app(&mut app)?;
+    if let App::Failed(reason) = app {
+        return Err(reason.into());
+    }
+    Ok(())
 }
 
 struct AppState {
-    webviews: RefCell<Vec<WebView>>,
+    // Drop the view and rendering context before the native window.
+    view: WebView,
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
-    window: Window,
+    display: Rc<Display>,
     smoke: bool,
+    drawable: bool,
+}
+
+// The delegate never owns a WebView, so it cannot keep a closed tab alive.
+struct Display {
+    window: Window,
     frame_ready: Cell<bool>,
 }
 
-impl ::servo::WebViewDelegate for AppState {
+impl ::servo::WebViewDelegate for Display {
     fn notify_load_status_changed(&self, _: WebView, _: LoadStatus) {
         self.window.request_redraw();
     }
@@ -61,7 +72,8 @@ impl ::servo::WebViewDelegate for AppState {
 
 enum App {
     Initial(Waker),
-    Running(Rc<AppState>),
+    Running(Box<AppState>),
+    Failed(String),
 }
 
 impl App {
@@ -70,50 +82,77 @@ impl App {
     }
 }
 
+impl AppState {
+    fn open(event_loop: &winit::event_loop::ActiveEventLoop, waker: Waker) -> Result<Self, String> {
+        let window = event_loop
+            .create_window(Window::default_attributes().with_title("Aether"))
+            .map_err(|e| format!("Could not create a native window: {e}"))?;
+        let size = window.inner_size();
+        let drawable = size.width > 0 && size.height > 0;
+        let initial = winit::dpi::PhysicalSize::new(size.width.max(1), size.height.max(1));
+        let rendering_context = Rc::new(
+            WindowRenderingContext::new(
+                event_loop
+                    .display_handle()
+                    .map_err(|e| format!("Display unavailable: {e}"))?,
+                window
+                    .window_handle()
+                    .map_err(|e| format!("Window unavailable: {e}"))?,
+                initial,
+            )
+            .map_err(|e| {
+                format!("Check desktop graphics drivers. Renderer startup failed: {e:?}")
+            })?,
+        );
+        rendering_context
+            .make_current()
+            .map_err(|e| format!("Cannot activate graphics context: {e:?}"))?;
+        let servo = ServoBuilder::default()
+            .event_loop_waker(Box::new(waker))
+            .build();
+        servo.setup_logging();
+        let display = Rc::new(Display {
+            window,
+            frame_ready: Cell::new(false),
+        });
+        let view = WebViewBuilder::new(&servo, rendering_context.clone())
+            .url(aether_core::start_page())
+            .hidpi_scale_factor(Scale::new(display.window.scale_factor() as f32))
+            .delegate(display.clone())
+            .build();
+        Ok(Self {
+            view,
+            servo,
+            rendering_context,
+            display,
+            drawable,
+            smoke: std::env::args_os().any(|arg| arg == "--smoke-test"),
+        })
+    }
+
+    fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
+        self.drawable = size.width > 0 && size.height > 0;
+        if self.drawable {
+            self.view.resize(size);
+            self.display.window.request_redraw();
+        }
+    }
+}
+
 impl ApplicationHandler<WakerEvent> for App {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
-        if let Self::Initial(waker) = self {
-            let display_handle = event_loop
-                .display_handle()
-                .expect("Failed to get display handle");
-            let window = event_loop
-                .create_window(Window::default_attributes().with_title("Aether"))
-                .expect("Failed to create winit Window");
-            let window_handle = window.window_handle().expect("Failed to get window handle");
-
-            let rendering_context = Rc::new(
-                WindowRenderingContext::new(display_handle, window_handle, window.inner_size())
-                    .expect("Could not create RenderingContext for window."),
-            );
-
-            let _ = rendering_context.make_current();
-
-            let servo = ServoBuilder::default()
-                .event_loop_waker(Box::new(waker.clone()))
-                .build();
-            servo.setup_logging();
-
-            let app_state = Rc::new(AppState {
-                window,
-                smoke: std::env::args_os().any(|arg| arg == "--smoke-test"),
-                frame_ready: Cell::new(false),
-                servo,
-                rendering_context,
-                webviews: Default::default(),
-            });
-
-            // Make a new WebView and assign the `AppState` as the delegate.
-            let url = aether_core::start_page();
-
-            let webview =
-                WebViewBuilder::new(&app_state.servo, app_state.rendering_context.clone())
-                    .url(url)
-                    .hidpi_scale_factor(Scale::new(app_state.window.scale_factor() as f32))
-                    .delegate(app_state.clone())
-                    .build();
-
-            app_state.webviews.borrow_mut().push(webview);
-            *self = Self::Running(app_state);
+        match self {
+            Self::Initial(waker) => {
+                *self = match AppState::open(event_loop, waker.clone()) {
+                    Ok(state) => Self::Running(Box::new(state)),
+                    Err(reason) => {
+                        event_loop.exit();
+                        Self::Failed(reason)
+                    }
+                };
+            }
+            Self::Running(state) => state.resize(state.display.window.inner_size()),
+            Self::Failed(_) => event_loop.exit(),
         }
     }
 
@@ -129,67 +168,54 @@ impl ApplicationHandler<WakerEvent> for App {
         _window_id: winit::window::WindowId,
         event: WindowEvent,
     ) {
-        if let Self::Running(state) = self {
-            state.servo.spin_event_loop();
-        }
-
+        let Self::Running(state) = self else { return };
+        state.servo.spin_event_loop();
         match event {
-            WindowEvent::CloseRequested => {
-                if let Self::Running(state) = self {
-                    state.webviews.borrow_mut().clear();
-                }
-                event_loop.exit();
-            }
-            WindowEvent::RedrawRequested => {
-                if let Self::Running(state) = self {
-                    let Some(view) = state.webviews.borrow().last().cloned() else {
-                        return;
-                    };
-                    view.paint();
-                    state.rendering_context.present();
-                    if state.smoke
-                        && state.frame_ready.get()
-                        && view.load_status() == LoadStatus::Complete
-                        && view.page_title().as_deref() == Some("Aether")
-                    {
-                        println!("AETHER_FRAME_OK");
-                        state.webviews.borrow_mut().clear();
-                        event_loop.exit();
-                    }
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::RedrawRequested if state.drawable => {
+                let view = &state.view;
+                view.paint();
+                state.rendering_context.present();
+                if state.smoke
+                    && state.display.frame_ready.get()
+                    && view.load_status() == LoadStatus::Complete
+                    && view.page_title().as_deref() == Some("Aether")
+                {
+                    println!("AETHER_FRAME_OK");
+                    event_loop.exit();
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                if let Self::Running(state) = self {
-                    if let Some(webview) = state.webviews.borrow().last() {
-                        let (delta_x, delta_y, mode) = match delta {
-                            MouseScrollDelta::LineDelta(dx, dy) => {
-                                ((dx * 76.0) as f64, (dy * 76.0) as f64, WheelMode::DeltaLine)
-                            }
-                            MouseScrollDelta::PixelDelta(delta) => {
-                                (delta.x, delta.y, WheelMode::DeltaPixel)
-                            }
-                        };
+                let webview = &state.view;
+                let (delta_x, delta_y, mode) = match delta {
+                    MouseScrollDelta::LineDelta(dx, dy) => {
+                        ((dx * 76.0) as f64, (dy * 76.0) as f64, WheelMode::DeltaLine)
+                    }
+                    MouseScrollDelta::PixelDelta(delta) => {
+                        (delta.x, delta.y, WheelMode::DeltaPixel)
+                    }
+                };
 
-                        webview.notify_input_event(InputEvent::Wheel(WheelEvent::new(
-                            WheelDelta {
-                                x: delta_x,
-                                y: delta_y,
-                                z: 0.0,
-                                mode,
-                            },
-                            DevicePoint::default().into(),
-                            Modifiers::default(),
-                        )));
-                    }
-                }
+                webview.notify_input_event(InputEvent::Wheel(WheelEvent::new(
+                    WheelDelta {
+                        x: delta_x,
+                        y: delta_y,
+                        z: 0.0,
+                        mode,
+                    },
+                    DevicePoint::default().into(),
+                    Modifiers::default(),
+                )));
+                state.servo.spin_event_loop();
             }
-            WindowEvent::Resized(new_size) => {
-                if let Self::Running(state) = self {
-                    if let Some(webview) = state.webviews.borrow().last() {
-                        webview.resize(new_size);
-                    }
-                }
+            WindowEvent::Resized(size) => state.resize(size),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                state
+                    .view
+                    .set_hidpi_scale_factor(Scale::new(scale_factor as f32));
+                state.resize(state.display.window.inner_size());
             }
+            WindowEvent::Occluded(false) => state.resize(state.display.window.inner_size()),
             _ => (),
         }
     }
