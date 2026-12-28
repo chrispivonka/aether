@@ -1,0 +1,43 @@
+name: Desktop
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --all -- --check
+      - run: cargo test -p aether-core
+      - run: cargo clippy -p aether-core --all-targets -- -D warnings
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install native Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm
+      - name: Install NASM on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nasm -y
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+      - if: runner.os == 'macOS'
+        run: brew install nasm
+      - run: cargo test -p aether-core
+      - run: cargo build -p aether
