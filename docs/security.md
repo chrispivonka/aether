@@ -12,7 +12,7 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 | --- | --- | --- |
 | Primary | macOS arm64 | Servo excludes aarch64 from sandbox activation. Native tests pending. Evaluate an OS-managed WebKit host or a separately restricted helper before allowing real sites. |
 | Primary | macOS x86-64 | Servo has a macOS sandbox profile. Native launch and enforcement unverified. |
-| Primary | Linux x86-64 | Servo has a Linux sandbox profile. The policy test passed. The isolated launch failed before child creation because the test environment denied the IPC socket. |
+| Primary | Linux x86-64 | Servo has a Linux sandbox profile. The externally confined worker passed the OS access and policy checks. Servo’s own multiprocess launcher was blocked at IPC creation. |
 | Primary | Linux arm64 | Same architecture exclusion as macOS arm64. Runtime unverified. |
 | Secondary | Windows x86-64 | This Servo sandbox is unavailable. Keep the same bundled-only restriction. Native verification pending. |
 
@@ -33,6 +33,15 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 Run `cargo test --locked -p aether --test isolation` on macOS and Linux. The standalone test creates a temporary profile and local file, initializes Servo software rendering, waits for the bundled page, and exercises popup and script navigation denials. It checks interception of separate data, file, HTTP and HTTPS requests. These are callback checks. They do not prove OS restrictions or absence of all network traffic.
 
 On Linux x86-64 or Intel macOS, run `cargo test --locked -p aether --test isolation -- --sandbox-probe` separately. The test executable handles Servo's child process entry point and requests both sandboxing and multiprocess mode. It never retries in single-process mode. The desktop binary has no corresponding switch. The manual Desktop workflow also runs this probe on Linux x86-64. A timeout or unsupported host leaves the gate closed.
+
+## External worker experiment
+
+Run `/usr/bin/python3 scripts/check_boundary.py` on Debian or Ubuntu with Rust on PATH, Bubblewrap and python3-seccomp installed. On macOS use `python3 scripts/check_boundary.py` with Xcode Command Line Tools. The helper finds the locked Cargo test executable, starts a disposable loopback listener and creates a sibling profile file. The same executable must first prove that the file and listener are accessible without restrictions.
+
+- Linux runs the software WebView in Bubblewrap with private mounts, PID, user, IPC and UTS namespaces, a temporary home, no inherited display connections and a seccomp filter denying socket creation and connections. The host checks independently for a second connection and changes to the file. This test requires unprivileged user namespaces. Leave host protections enabled if the runner cannot provide them.
+- macOS signs only a temporary copy with the App Sandbox entitlement and no file or network exceptions. The same control and denial checks must pass on real hardware. This path is pending native verification.
+
+The Linux x86-64 worker could neither read nor open the sibling file for writing. Its TCP attempt returned permission denied. The bundled WebView still loaded, blocked a popup, and intercepted the test resources. This experiment restricts the entire test process. The desktop shell still runs its renderer in process. Production needs a separate worker, a narrow validated communication channel and a reviewed filesystem and syscall policy. The test permits system libraries under /usr and does not certify full renderer containment.
 
 ## Evidence still required before remote content
 

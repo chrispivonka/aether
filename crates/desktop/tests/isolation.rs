@@ -9,13 +9,63 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize;
 
+// Exercise OS access from the same process that hosts the software WebView.
+// The control must succeed before a denial can count as evidence.
+fn check_boundary(restricted: bool, path: &str, port: u16) {
+    use std::io::ErrorKind;
+    use std::net::{Ipv4Addr, TcpStream};
+    let read = std::fs::read(path);
+    let write = std::fs::OpenOptions::new().write(true).open(path);
+    let connect =
+        TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(2));
+    if !restricted {
+        assert_eq!(read.unwrap(), b"aether-test-only");
+        write.unwrap();
+        connect.unwrap();
+        println!("CONTROL_OK");
+        return;
+    }
+    for error in [read.unwrap_err(), write.unwrap_err()] {
+        assert!(
+            matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::PermissionDenied
+            ),
+            "{error}"
+        );
+    }
+    let error = connect.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
+    #[cfg(target_os = "linux")]
+    for name in [
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XAUTHORITY",
+    ] {
+        assert!(std::env::var_os(name).is_none(), "inherited {name}");
+    }
+    println!("BOUNDARY_OK");
+}
+
 fn main() {
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .unwrap();
     let mut args = std::env::args().skip(1);
     // Only this test executable can enter Servo child mode.
-    let probe = match args.next().as_deref() {
+    let mode = args.next();
+    let probe = match mode.as_deref() {
+        Some("--control" | "--restricted") => {
+            let restricted = mode.as_deref() == Some("--restricted");
+            let path = args.next().expect("fixture path");
+            let port = args.next().expect("fixture port").parse().unwrap();
+            check_boundary(restricted, &path, port);
+            if !restricted {
+                return;
+            }
+            false
+        }
         Some("--content-process") => {
             return servo::run_content_process(args.next().expect("Servo IPC token"));
         }
@@ -95,4 +145,5 @@ fn main() {
         wait(&|| guard.blocked.borrow().contains(&scheme));
         println!("{scheme} intercepted");
     }
+    println!("WEBVIEW_OK");
 }
