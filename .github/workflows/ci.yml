@@ -49,3 +49,12 @@ jobs:
           sw_vers
           uname -m
           python3 scripts/smoke.py
+      - name: Check Windows startup and shutdown
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python scripts/smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
+            throw "Aether process survived shutdown"
+          }

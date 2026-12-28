@@ -10,3 +10,11 @@ Install Xcode Command Line Tools, Rust via rustup, then `brew install cmake nasm
 2. Move the window between Retina and standard-density displays. Verify the sphere stays round and the title remains centered after resize, minimize and restore.
 3. Quit with Cmd+Q and confirm the process exits. Repeat three times.
 4. On Intel hardware repeat the same build and tests. Cross-compilation alone cannot verify graphics support. Keep Intel support provisional until verified.
+
+## Windows · [#3](https://github.com/chrispivonka/aether/issues/3)
+
+On a clean Windows 11 x64 machine, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK. Install LLVM, CMake, Git, NASM, Python 3 and rustup using the x64 MSVC toolchain. Use Developer PowerShell and confirm `Get-Command cl, clang, cmake, nasm, cargo, python` succeeds. Set LIBCLANG_PATH to the LLVM bin directory if bindgen cannot locate libclang.dll.
+
+1. Build with the locked command above. Record `rustc -Vv` and `dumpbin /dependents target\debug\aether.exe`. Distinguish development tools from runtime DLLs when testing on another machine.
+2. Run `python scripts/smoke.py`. Then start the browser normally and move between displays configured at 100% and 150%. Check the title and sphere after maximize and restore.
+3. With no other Aether instances running, use Alt+F4. Check Task Manager for leftover processes and repeat three times. Report any missing DLLs or graphics errors with the Windows build and GPU.
