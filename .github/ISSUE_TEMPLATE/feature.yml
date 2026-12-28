@@ -1,0 +1,27 @@
+name: Feature or task
+description: Something Aether should do, scoped to one pull request where possible.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What this achieves for browser users, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: criteria
+    attributes:
+      label: Acceptance criteria
+      description: Checkable outcomes. Each becomes a test (unit, integration or end-to-end).
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Issues this is blocked by, e.g. "Blocked by #3". Write "None" if there are none.
+    validations:
+      required: true

@@ -1,10 +1,10 @@
 name: Desktop
-on: [push, pull_request, workflow_dispatch]
+on: [workflow_call, workflow_dispatch]
 permissions:
   contents: read
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   core:
     runs-on: ubuntu-24.04
@@ -12,10 +12,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo fmt --all -- --check
-      - run: rustc -Vv
-      - run: cargo test --locked -p aether-core
-      - run: cargo clippy --locked -p aether-core --all-targets -- -D warnings
+      - run: bash scripts/verify.sh core
   desktop:
     strategy:
       fail-fast: false
@@ -41,20 +38,9 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install nasm
       - run: rustc -Vv
-      - run: cargo test --locked -p aether-core
-      - run: cargo build --locked -p aether
-      - name: Verify offline WebView policy with a disposable profile
-        if: runner.os == 'macOS' || runner.os == 'Linux'
-        timeout-minutes: 5
-        run: cargo test --locked -p aether --test isolation
-      - name: Verify Linux process restrictions
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        run: /usr/bin/python3 scripts/check_boundary.py
-      - name: Verify macOS App Sandbox restrictions
-        if: runner.os == 'macOS'
-        timeout-minutes: 5
-        run: python3 scripts/check_boundary.py
+      - name: Build and test desktop
+        shell: bash
+        run: bash scripts/verify.sh desktop
       - name: Check macOS startup and shutdown
         if: runner.os == 'macOS'
         run: |
@@ -70,9 +56,6 @@ jobs:
           if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
             throw "Aether process survived shutdown"
           }
-      - name: Check diagnostics without a display
-        if: runner.os == 'Linux'
-        run: cargo test --locked -p aether --test startup
       - name: Check X11 startup with software rendering
         if: runner.os == 'Linux'
         timeout-minutes: 2
@@ -84,12 +67,13 @@ jobs:
         timeout-minutes: 2
         run: |
           unset DISPLAY WAYLAND_SOCKET
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_RUNTIME_DIR
           export WAYLAND_DISPLAY=aether-ci
           weston --backend=headless-backend.so --shell=kiosk-shell.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in {1..100}; do
+          for _ in {1..100}; do
             test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
             kill -0 "$pid"
             sleep 0.1

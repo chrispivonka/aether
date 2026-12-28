@@ -18,9 +18,15 @@ Aether is an experimental Rust browser for macOS and Linux, with Windows as a se
 - Keep browser controls separate from content. Deny unsupported permissions, new windows, external handlers and downloads. Never suppress TLS errors or weaken CI to make a test pass.
 - Default to local data and zero telemetry. No built-in AI, cryptocurrency integration, wallets, or payments. Future extensions and decentralized content are separate work.
 
+## Pull requests
+
+Use a Conventional Commit title and keep each PR focused. Link its issue and complete the repository checklist truthfully. Include redacted screenshots for visible changes. Add a failing regression test before fixing a bug when practical. Update affected docs in the same PR.
+
+The shared Pipeline derives releases from commit titles. Use `feat` for new functionality, `fix` for bug fixes, and `ci`, `docs` or `test` for changes confined to those areas. Use `no-auto-merge` for work needing manual review when automation is configured.
+
 ## Verification
 
-Run relevant commands from the repository root. See the [CI workflow](.github/workflows/ci.yml) for native prerequisites.
+Run `scripts/verify.sh core` for portable checks and `scripts/verify.sh` for a full desktop pass. For changes to the core, run `scripts/verify.sh coverage` and maintain 100% lines, functions and regions without exclusions. Run relevant commands from the repository root. See the [CI workflow](.github/workflows/ci.yml) for native prerequisites.
 
 ```sh
 cargo fmt --all -- --check

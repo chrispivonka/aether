@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Desktop verification
+    url: https://github.com/chrispivonka/aether/blob/main/docs/desktop.md
+    about: Check the native build and smoke test instructions.

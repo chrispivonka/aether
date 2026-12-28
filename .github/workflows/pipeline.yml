@@ -1,0 +1,43 @@
+name: Pipeline
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, closed]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: pipeline-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    if: github.event.action != 'closed'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint requires relative workflow references
+
+  pipeline:
+    # Keep the shared required check meaningful even when a native job fails.
+    needs: desktop
+    if: ${{ !cancelled() }}
+    uses: chrispivonka/github-actions/.github/workflows/pipeline.yml@v1
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+      pages: write
+      attestations: write
+    with:
+      # Servo requires native libraries. Run Clippy, tests and builds in Desktop.
+      rust-checks: fmt
+      custom-checks: |
+        test "${{ needs.desktop.result }}" = success
+        rustup component add llvm-tools-preview
+        "$TOOLKIT/scripts/install-tool.sh" cargo-llvm-cov
+        export PATH="$RUNNER_TOOL_CACHE/gha-toolkit/bin:$PATH"
+        bash scripts/verify.sh coverage
+      pr-checklist: true
+      initial-version: 0.1.0

@@ -1,6 +1,6 @@
 # Aether
 
-[![Desktop builds](https://github.com/chrispivonka/aether/actions/workflows/ci.yml/badge.svg)](https://github.com/chrispivonka/aether/actions/workflows/ci.yml) · [Development issues](https://github.com/chrispivonka/aether/issues) · [MPL-2.0](LICENSE)
+[![Pipeline](https://github.com/chrispivonka/aether/actions/workflows/pipeline.yml/badge.svg)](https://github.com/chrispivonka/aether/actions/workflows/pipeline.yml) · [Development issues](https://github.com/chrispivonka/aether/issues) · [MPL-2.0](LICENSE)
 
 A privacy-first browser experiment for **macOS and Linux**, with Windows as a secondary target, written in Rust and powered by [Servo](https://servo.org/).
 
@@ -110,12 +110,9 @@ Start with [reproducible builds](https://github.com/chrispivonka/aether/issues/1
 
 Start with the [open issues](https://github.com/chrispivonka/aether/issues?q=is%3Aissue+is%3Aopen+sort%3Acreated-asc). Include the OS, architecture and reproduction steps with bug reports. Redact URLs, credentials and profile data.
 
-```sh
-cargo fmt --all -- --check
-cargo clippy --locked -p aether-core --all-targets -- -D warnings
-cargo test --locked -p aether-core
-cargo build --locked -p aether
-```
+Run `scripts/verify.sh core` for portable changes. Run `scripts/verify.sh` on a graphical desktop for a full local pass. On Debian and Ubuntu install Bubblewrap and python3-seccomp for the [worker isolation check](docs/security.md). The desktop build requires Rust tools on PATH.
+
+Pull requests use [the shared pipeline](https://github.com/chrispivonka/github-actions) and the [Aether checklist](.github/pull_request_template.md). Use a Conventional Commit title. A failed desktop job also fails the shared CI gate. See [repository administration](docs/automation.md) for branch rules and merge prerequisites.
 
 ## License and credits
 
