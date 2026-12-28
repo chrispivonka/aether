@@ -18,3 +18,14 @@ On a clean Windows 11 x64 machine, install Visual Studio Build Tools with Deskto
 1. Build with the locked command above. Record `rustc -Vv` and `dumpbin /dependents target\debug\aether.exe`. Distinguish development tools from runtime DLLs when testing on another machine.
 2. Run `python scripts/smoke.py`. Then start the browser normally and move between displays configured at 100% and 150%. Check the title and sphere after maximize and restore.
 3. With no other Aether instances running, use Alt+F4. Check Task Manager for leftover processes and repeat three times. Report any missing DLLs or graphics errors with the Windows build and GPU.
+
+## Linux · [#4](https://github.com/chrispivonka/aether/issues/4)
+
+Start with Ubuntu 24.04 and rustup. Install the packages listed in the Linux installation step of [desktop CI](../.github/workflows/ci.yml). Build once, then exercise both display paths.
+
+| Session | Force backend |
+| --- | --- |
+| Wayland | `env -u DISPLAY python3 scripts/smoke.py` |
+| X11 or XWayland | `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET python3 scripts/smoke.py` |
+
+The session must have a working display for the chosen protocol. To check manually, replace `python3 scripts/smoke.py` with `target/debug/aether`. Test at 100% and 150% scale, drag to resize, minimize and restore, and close with the window manager. Record the desktop environment and whether X11 used XWayland. A virtual display cannot establish physical monitor behavior.

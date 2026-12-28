@@ -23,7 +23,7 @@ cargo test --locked -p aether-core
 cargo run --locked -p aether
 ```
 
-Success means a centered Aether title and violet sphere appear, the page repaints after resizing, and closing the window exits the process. The CI matrix checks compilation and core tests. Window behavior still needs native smoke tests.
+Success means a centered Aether title and violet sphere appear, the page repaints after resizing, and closing the window exits the process. The CI matrix checks compilation and core tests. See the [desktop smoke tests](docs/desktop.md) for platform checks and known verification gaps.
 
 ### Reproducing and updating builds
 

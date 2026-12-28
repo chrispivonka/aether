@@ -31,7 +31,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config clang libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm
+          sudo apt-get install -y build-essential cmake pkg-config clang libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm xvfb xauth weston libgl1-mesa-dri
       - name: Install NASM on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -58,3 +58,26 @@ jobs:
           if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
             throw "Aether process survived shutdown"
           }
+      - name: Check X11 startup with software rendering
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: |
+          unset WAYLAND_DISPLAY WAYLAND_SOCKET
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/smoke.py
+      - name: Check Wayland startup with software rendering
+        if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
+        timeout-minutes: 2
+        run: |
+          unset DISPLAY WAYLAND_SOCKET
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          export WAYLAND_DISPLAY=aether-ci
+          weston --backend=headless-backend.so --shell=kiosk-shell.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break
+            kill -0 "$pid"
+            sleep 0.1
+          done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/smoke.py
