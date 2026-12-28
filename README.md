@@ -19,11 +19,20 @@ Install [rustup](https://rustup.rs/) and Git. The toolchain file selects stable 
 ```sh
 git clone https://github.com/chrispivonka/aether.git
 cd aether
-cargo test -p aether-core
-cargo run -p aether
+cargo test --locked -p aether-core
+cargo run --locked -p aether
 ```
 
 Success means a centered Aether title and violet sphere appear, the page repaints after resizing, and closing the window exits the process. The CI matrix checks compilation and core tests. Window behavior still needs native smoke tests.
+
+### Reproducing and updating builds
+
+The stable channel follows Rust releases. The initial lockfile and core tests used Rust 1.101.0 on Linux x86-64. CI prints the actual compiler commit and host for each run. For comparison with that baseline, install `rustup toolchain install 1.101.0` and run `cargo +1.101.0 test --locked -p aether-core`.
+
+1. Update the local compiler with `rustup update stable` and record `rustc -Vv`.
+2. Update Servo and servo-embedder-traits to the same exact release in the desktop manifest. Read that release's embedding example for API changes.
+3. Run `cargo update -p servo -p servo-embedder-traits`. For an unrelated library, use `cargo update -p PACKAGE` separately.
+4. Review the lockfile diff, run the checks below, and verify the bundled page on each desktop. Commit the manifests and Cargo.lock together.
 
 ## Design
 
@@ -94,9 +103,9 @@ Start with the [open issues](https://github.com/chrispivonka/aether/issues?q=is%
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy -p aether-core --all-targets -- -D warnings
-cargo test -p aether-core
-cargo build -p aether
+cargo clippy --locked -p aether-core --all-targets -- -D warnings
+cargo test --locked -p aether-core
+cargo build --locked -p aether
 ```
 
 ## License and credits

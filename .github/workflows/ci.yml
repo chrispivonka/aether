@@ -9,12 +9,13 @@ jobs:
   core:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: cargo fmt --all -- --check
-      - run: cargo test -p aether-core
-      - run: cargo clippy -p aether-core --all-targets -- -D warnings
+      - run: rustc -Vv
+      - run: cargo test --locked -p aether-core
+      - run: cargo clippy --locked -p aether-core --all-targets -- -D warnings
   desktop:
     strategy:
       fail-fast: false
@@ -23,14 +24,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install native Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm
+          sudo apt-get install -y build-essential cmake pkg-config clang libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm
       - name: Install NASM on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -39,5 +40,6 @@ jobs:
           "C:\Program Files\NASM" >> $env:GITHUB_PATH
       - if: runner.os == 'macOS'
         run: brew install nasm
-      - run: cargo test -p aether-core
-      - run: cargo build -p aether
+      - run: rustc -Vv
+      - run: cargo test --locked -p aether-core
+      - run: cargo build --locked -p aether
