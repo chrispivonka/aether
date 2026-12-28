@@ -1,0 +1,1 @@
+Read the [shared Aether instructions](../AGENTS.md) before editing or reviewing. Work on the current issue only. For reviews, prioritize isolation, user data, cross-platform behavior and test evidence. Check [the security review](../docs/security.md) before recommending any change to navigation.
