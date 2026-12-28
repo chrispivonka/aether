@@ -59,7 +59,9 @@ dependencies = [
  "rustls",
  "servo",
  "servo-embedder-traits",
+ "tempfile",
  "tracing",
+ "url",
  "webrender_api",
  "winit",
 ]

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [macos-15, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -43,6 +43,10 @@ jobs:
       - run: rustc -Vv
       - run: cargo test --locked -p aether-core
       - run: cargo build --locked -p aether
+      - name: Verify offline WebView policy with a disposable profile
+        if: runner.os == 'macOS' || runner.os == 'Linux'
+        timeout-minutes: 5
+        run: cargo test --locked -p aether --test isolation
       - name: Check macOS startup and shutdown
         if: runner.os == 'macOS'
         run: |
@@ -84,3 +88,7 @@ jobs:
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/smoke.py
+      - name: Probe Servo sandbox on supported Linux hardware
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && runner.arch == 'X64'
+        timeout-minutes: 5
+        run: cargo test --locked -p aether --test isolation -- --sandbox-probe

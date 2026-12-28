@@ -5,6 +5,8 @@
 // Adapted from Servo v0.9.0, components/servo/examples/winit_minimal.rs.
 #![forbid(unsafe_code)]
 
+mod offline;
+
 use std::cell::Cell;
 use std::error::Error;
 use std::rc::Rc;
@@ -55,34 +57,6 @@ struct Display {
     frame_ready: Cell<bool>,
 }
 
-impl ::servo::WebViewDelegate for Display {
-    // Servo permits unanswered navigation requests by default.
-    fn request_navigation(&self, _: WebView, request: servo::NavigationRequest) {
-        if aether_core::allows_navigation(&request.url) {
-            request.allow();
-        } else {
-            request.deny();
-        }
-    }
-
-    fn request_permission(&self, _: WebView, request: servo::PermissionRequest) {
-        request.deny();
-    }
-
-    fn notify_load_status_changed(&self, _: WebView, _: LoadStatus) {
-        self.window.request_redraw();
-    }
-
-    fn notify_page_title_changed(&self, _: WebView, _: Option<String>) {
-        self.window.request_redraw();
-    }
-
-    fn notify_new_frame_ready(&self, _: WebView) {
-        self.frame_ready.set(true);
-        self.window.request_redraw();
-    }
-}
-
 enum App {
     Initial(Waker),
     Running(Box<AppState>),
@@ -121,6 +95,7 @@ impl AppState {
             .make_current()
             .map_err(|e| format!("Cannot activate graphics context: {e:?}"))?;
         let servo = ServoBuilder::default()
+            .opts(offline::options())
             .event_loop_waker(Box::new(waker))
             .build();
         servo.setup_logging();
@@ -128,10 +103,18 @@ impl AppState {
             window,
             frame_ready: Cell::new(false),
         });
+        let target = display.clone();
+        let policy = Rc::new(offline::Offline::new(move |frame| {
+            if frame {
+                target.frame_ready.set(true);
+            }
+            target.window.request_redraw();
+        }));
+        servo.set_delegate(policy.clone());
         let view = WebViewBuilder::new(&servo, rendering_context.clone())
             .url(aether_core::start_page())
             .hidpi_scale_factor(Scale::new(display.window.scale_factor() as f32))
-            .delegate(display.clone())
+            .delegate(policy)
             .build();
         Ok(Self {
             view,

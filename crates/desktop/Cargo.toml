@@ -15,3 +15,11 @@ servo = "=0.9.0"
 tracing = "0.1"
 webrender_api = "0.70"
 winit = "0.30.13"
+
+[[test]]
+name = "isolation"
+harness = false
+
+[dev-dependencies]
+tempfile = "3"
+url = "2.5"

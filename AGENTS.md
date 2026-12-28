@@ -1,6 +1,6 @@
 # Aether contributor instructions
 
-Aether is an experimental Rust browser for macOS, Windows and Linux. Read [the roadmap](README.md) and the current issue before editing. [Desktop verification](docs/desktop.md) and [isolation evidence](docs/security.md) distinguish what works from what is planned.
+Aether is an experimental Rust browser for macOS and Linux, with Windows as a secondary target. Read [the roadmap](README.md) and the current issue before editing. [Desktop verification](docs/desktop.md) and [isolation evidence](docs/security.md) distinguish what works from what is planned.
 
 ## Scope and workflow
 

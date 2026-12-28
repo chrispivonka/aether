@@ -2,7 +2,7 @@
 
 [![Desktop builds](https://github.com/chrispivonka/aether/actions/workflows/ci.yml/badge.svg)](https://github.com/chrispivonka/aether/actions/workflows/ci.yml) · [Development issues](https://github.com/chrispivonka/aether/issues) · [MPL-2.0](LICENSE)
 
-A privacy-first browser experiment for **macOS, Windows and Linux**, written in Rust and powered by [Servo](https://servo.org/).
+A privacy-first browser experiment for **macOS and Linux**, with Windows as a secondary target, written in Rust and powered by [Servo](https://servo.org/).
 
 The first build opens a native window and asks Servo to paint a bundled page. Resize the window to exercise the rendering path. There is no address bar or general browsing yet. Treat this as a development prototype and keep sensitive data out of it.
 
