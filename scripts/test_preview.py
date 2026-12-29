@@ -3,7 +3,7 @@ import subprocess
 import sys
 import unittest
 
-from preview import capture
+from preview import capture, show
 
 FRAME = r"import sys; sys.stdout.buffer.write(b'AETHER1\n'+bytes(range(256))*2400)"
 
@@ -38,4 +38,7 @@ class PreviewTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--window"]:
+        show(feed(FRAME), smoke=True)
+    else:
+        unittest.main()

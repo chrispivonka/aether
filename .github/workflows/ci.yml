@@ -38,6 +38,11 @@ jobs:
       - if: runner.os == 'macOS'
         run: brew install nasm
       - run: rustc -Vv
+      - name: Test preview protocol and synthetic window
+        if: runner.os == 'Linux'
+        run: |
+          /usr/bin/python3 scripts/test_preview.py
+          xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
       - name: Build and test desktop
         shell: bash
         run: bash scripts/verify.sh desktop
@@ -62,9 +67,6 @@ jobs:
         run: |
           unset WAYLAND_DISPLAY WAYLAND_SOCKET
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/smoke.py
-      - name: Test preview protocol
-        if: runner.os == 'Linux'
-        run: /usr/bin/python3 scripts/test_preview.py
       - name: Check confined offline preview
         if: runner.os == 'Linux' && runner.arch == 'X64'
         timeout-minutes: 4

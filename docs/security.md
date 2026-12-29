@@ -10,7 +10,7 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 
 | Priority | Target | Locked engine capability and evidence |
 | --- | --- | --- |
-| Primary | macOS arm64 | Servo excludes aarch64 from sandbox activation. Native tests pending. Evaluate an OS-managed WebKit host or a separately restricted helper before allowing real sites. |
+| Primary | macOS arm64 | Servo excludes aarch64 from sandbox activation. The separate App Sandbox test helper passed file and loopback checks. The normal desktop renderer remains in process. |
 | Primary | macOS x86-64 | Servo has a macOS sandbox profile. Native launch and enforcement unverified. |
 | Primary | Linux x86-64 | Servo has a Linux sandbox profile. The externally confined worker passed the OS access and policy checks. Servo’s own multiprocess launcher was blocked at IPC creation. |
 | Primary | Linux arm64 | Same architecture exclusion as macOS arm64. Runtime unverified. |
@@ -39,9 +39,14 @@ On Linux x86-64 or Intel macOS, run `cargo test --locked -p aether --test isolat
 Run `/usr/bin/python3 scripts/check_boundary.py` on Debian or Ubuntu with Rust on PATH, Bubblewrap and python3-seccomp installed. On macOS use `python3 scripts/check_boundary.py` with Xcode Command Line Tools. The helper finds the locked Cargo test executable, starts a disposable loopback listener and creates a sibling profile file. The same executable must first prove that the file and listener are accessible without restrictions.
 
 - Linux runs the software WebView in Bubblewrap with private mounts, PID, user, IPC and UTS namespaces, a temporary home, no inherited display connections and a seccomp filter denying socket creation and connections. The host checks independently for a second connection and changes to the file. This test requires unprivileged user namespaces. Leave host protections enabled if the runner cannot provide them.
-- macOS signs only a temporary copy with the App Sandbox entitlement and no file or network exceptions. The same control and denial checks must pass on real hardware. This path is pending native verification.
+- macOS signs only a temporary copy with the App Sandbox entitlement and no file or network exceptions. On [macOS 15.8.3 arm64, build 24H241](https://github.com/chrispivonka/aether/actions/runs/52553434577/job/162601483590), the unrestricted control succeeded. The signed helper denied sibling file reads, write opens and loopback TCP, then passed the WebView checks. The parent confirmed the file was unchanged and no second connection arrived. This verifies the test helper only.
 
 The Linux x86-64 worker could neither read nor open the sibling file for writing. Its TCP attempt returned permission denied. The bundled WebView still loaded, blocked a popup, and intercepted the test resources. This experiment restricts the entire test process. The desktop shell still runs its renderer in process. Production needs a separate worker, a narrow validated communication channel and a reviewed filesystem and syscall policy. The test permits system libraries under /usr and does not certify full renderer containment.
+
+On the [Ubuntu 24.04 hosted runner](https://github.com/chrispivonka/aether/actions/runs/52553434577/job/162601483760),
+the unrestricted control passed but Bubblewrap could not set up the UID map.
+This launch failure provides no evidence about restricted rendering on that runner.
+Keep the check enabled and use a host that already supports unprivileged user namespaces.
 
 ## Opt-in Linux preview
 
@@ -50,10 +55,12 @@ package `python3-tk`, run these commands from the repository root.
 
 ```sh
 /usr/bin/python3 scripts/test_preview.py
+xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
 /usr/bin/python3 scripts/check_boundary.py
 /usr/bin/python3 scripts/preview.py
 ```
 
+The window test uses synthetic pixels and requires Xvfb and xauth. It does not test confinement.
 The preview uses the same Bubblewrap and seccomp launcher as the restricted
 test. It never runs the unrestricted control or retries without confinement.
 The worker loads only the bundled page in a disposable profile. After a frame
