@@ -4,7 +4,7 @@
 #[path = "../src/offline.rs"]
 mod offline;
 
-use servo::{ServoBuilder, SoftwareRenderingContext, WebViewBuilder};
+use servo::{RenderingContext, ServoBuilder, SoftwareRenderingContext, WebViewBuilder};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize;
@@ -96,7 +96,13 @@ fn main() {
     });
     let context = Rc::new(SoftwareRenderingContext::new(PhysicalSize::new(480, 320)).unwrap());
     let servo = ServoBuilder::default().opts(options).build();
-    let guard = Rc::new(offline::Offline::new(|_| {}));
+    let ready = Rc::new(std::cell::Cell::new(false));
+    let signal = ready.clone();
+    let guard = Rc::new(offline::Offline::new(move |frame| {
+        if frame {
+            signal.set(true);
+        }
+    }));
     servo.set_delegate(guard.clone());
     let view = WebViewBuilder::new(&servo, context.clone())
         .url(aether_core::start_page())
@@ -120,6 +126,22 @@ fn main() {
             && view.load_status() == embedder_traits::LoadStatus::Complete
     });
     assert!(guard.blocked.borrow().is_empty());
+    if mode.as_deref() == Some("--preview") {
+        use std::io::Write;
+        use euclid::{Box2D, Size2D};
+
+        wait(&|| ready.get());
+        context.make_current().unwrap();
+        view.paint();
+        let rect = Box2D::from_size(Size2D::new(480, 320));
+        let image = context.read_to_image(rect).expect("software frame");
+        assert_eq!(image.dimensions(), (480, 320));
+        let mut output = std::io::stdout().lock();
+        output.write_all(b"AETHER1\n").unwrap();
+        output.write_all(image.as_raw()).unwrap();
+        output.flush().unwrap();
+        return;
+    }
     println!("Bundled page loaded");
     view.evaluate_javascript("window.open('about:blank');", |_| {});
     wait(&|| guard.popups.get() > 0);

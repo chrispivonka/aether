@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Display a single bundled frame from the confined Linux test worker."""
+
+import argparse
+import os
+import platform
+import selectors
+import subprocess
+import sys
+import time
+
+from check_boundary import build_worker, linux
+
+HEADER = b"AETHER1\n"
+SIZE = 480 * 320 * 4
+
+
+def capture(command, *, pass_fds=(), timeout=110):
+    """Accept only one fixed-size RGBA frame, EOF and a successful exit."""
+    deadline = time.monotonic() + timeout
+    data = bytearray()
+    limit = len(HEADER) + SIZE
+    with subprocess.Popen(command, pass_fds=pass_fds, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+        try:
+            with selectors.DefaultSelector() as poll:
+                poll.register(child.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not poll.select(remaining):
+                        raise TimeoutError("Preview worker stalled")
+                    chunk = os.read(child.stdout.fileno(), min(65536, limit + 1 - len(data)))
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if len(data) > limit or not HEADER.startswith(data[:len(HEADER)]):
+                        raise ValueError("Invalid preview stream")
+            if child.wait(timeout=max(0, deadline - time.monotonic())):
+                raise RuntimeError("Confined worker failed. Check scripts/check_boundary.py")
+            if len(data) != limit:
+                raise ValueError("Incomplete preview frame")
+        finally:
+            if child.poll() is None:
+                child.kill()
+    pixels = data[len(HEADER):]
+    # Build the PPM header locally. No worker-defined dimensions or image codec.
+    rgb = bytearray(480 * 320 * 3)
+    for channel in range(3):
+        rgb[channel::3] = pixels[channel::4]
+    if rgb == rgb[:3] * (480 * 320):
+        raise ValueError("Uniform preview frame")
+    return b"P6\n480 320\n255\n" + rgb
+
+
+def show(frame, smoke):
+    import tkinter as tk
+
+    window = tk.Tk()
+    window.title("Aether · Offline preview")
+    window.resizable(False, False)
+    photo = tk.PhotoImage(data=frame, format="PPM")
+    tk.Label(window, image=photo, borderwidth=0).pack()
+    window.update()
+    if smoke:
+        if not window.winfo_viewable() or (photo.width(), photo.height()) != (480, 320):
+            raise RuntimeError("Preview window failed to map")
+        window.destroy()
+    else:
+        window.mainloop()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true", help="close after mapping the window")
+    args = parser.parse_args()
+    if sys.platform != "linux" or platform.machine() != "x86_64":
+        parser.error("Preview requires Linux x86-64")
+    show(linux(build_worker(), ["--preview"], capture=capture), args.smoke)

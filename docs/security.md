@@ -43,6 +43,33 @@ Run `/usr/bin/python3 scripts/check_boundary.py` on Debian or Ubuntu with Rust o
 
 The Linux x86-64 worker could neither read nor open the sibling file for writing. Its TCP attempt returned permission denied. The bundled WebView still loaded, blocked a popup, and intercepted the test resources. This experiment restricts the entire test process. The desktop shell still runs its renderer in process. Production needs a separate worker, a narrow validated communication channel and a reviewed filesystem and syscall policy. The test permits system libraries under /usr and does not certify full renderer containment.
 
+## Opt-in Linux preview
+
+On a Linux x86-64 desktop with the boundary test prerequisites and Debian/Ubuntu
+package `python3-tk`, run these commands from the repository root.
+
+```sh
+/usr/bin/python3 scripts/test_preview.py
+/usr/bin/python3 scripts/check_boundary.py
+/usr/bin/python3 scripts/preview.py
+```
+
+The preview uses the same Bubblewrap and seccomp launcher as the restricted
+test. It never runs the unrestricted control or retries without confinement.
+The worker loads only the bundled page in a disposable profile. After a frame
+notification it paints once and writes `AETHER1\n` followed by exactly 480 × 320
+RGBA pixels. The host rejects malformed, oversized, truncated, uniform or late
+frames and unsuccessful exits. It discards alpha and supplies its own fixed
+image header. The worker cannot request UI actions through this pipe.
+
+The Python host creates a separate, static Tk window only after the worker exits.
+It owns the title and close button. There is no input forwarding or clipboard
+protocol. This experiment does not integrate the worker into the normal winit
+window or establish that the pixels are trustworthy. Keep remote browsing off.
+Use `xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke` to check the frame
+and window mapping on a headless Linux desktop. Inspect the page visually on
+a real display to verify orientation and content.
+
 ## Evidence still required before remote content
 
 1. Record the OS, architecture, engine version and actual parent and child process privileges. Verify that the renderer cannot access another disposable profile's file or initiate a direct loopback connection outside the broker. Confirm native permissions and clipboard access remain under host control.

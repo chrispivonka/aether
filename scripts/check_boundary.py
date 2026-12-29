@@ -37,7 +37,7 @@ def run(command, markers, **kwargs):
         raise RuntimeError(f"Missing verification results: {sorted(missing)}")
 
 
-def linux(worker, args):
+def linux(worker, args, *, capture=None):
     import seccomp
 
     # No network or display connections. Leave anonymous socket pairs available
@@ -64,6 +64,8 @@ def linux(worker, args):
             cmd.extend(["--symlink", "usr/lib64", "/lib64"])
         certs = "/etc/ssl/certs/ca-certificates.crt"
         cmd.extend(["--ro-bind", certs, certs, "--", "/worker", *args])
+        if capture is not None:
+            return capture(cmd, pass_fds=(fd,))
         run(cmd, ["BOUNDARY_OK", "WEBVIEW_OK"], pass_fds=(fd,))
 
 
