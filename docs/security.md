@@ -48,7 +48,21 @@ the unrestricted control passed but Bubblewrap could not set up the UID map.
 This launch failure provides no evidence about restricted rendering on that runner.
 Keep the check enabled and use a host that already supports unprivileged user namespaces.
 
-## Opt-in Linux preview
+## Opt-in desktop preview
+
+On macOS arm64 use a Tk-enabled Python with Xcode Command Line Tools.
+The launcher signs a fresh copy of the helper with only the App Sandbox
+entitlement and verifies its signature before capturing the frame.
+
+```sh
+brew install python-tk@3.14
+python="$(brew --prefix python@3.14)/bin/python3.14"
+"$python" scripts/test_preview.py
+"$python" scripts/check_boundary.py
+"$python" scripts/preview.py --smoke
+```
+
+Omit `--smoke` for the interactive window.
 
 On a Linux x86-64 desktop with the boundary test prerequisites and Debian/Ubuntu
 package `python3-tk`, run these commands from the repository root.
@@ -61,9 +75,9 @@ xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
 ```
 
 The window test uses synthetic pixels and requires Xvfb and xauth. It does not test confinement.
-The preview uses the same Bubblewrap and seccomp launcher as the restricted
+The Linux preview uses the same Bubblewrap and seccomp launcher as the restricted
 test. It never runs the unrestricted control or retries without confinement.
-The worker loads only the bundled page in a disposable profile. After a frame
+On both platforms, the preview worker must first fail to read or open a sibling fixture for writing and fail to connect to a loopback listener. The parent rejects the frame if the fixture changes or a connection arrives. Run the separate boundary test for the unrestricted positive control. The worker loads only the bundled page in a disposable profile. After a frame
 notification it paints once and writes `AETHER1\n` followed by exactly 480 × 320
 RGBA pixels. The host rejects malformed, oversized, truncated, uniform or late
 frames and unsuccessful exits. It discards alpha and supplies its own fixed

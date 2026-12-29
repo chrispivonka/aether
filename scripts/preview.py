@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Display a single bundled frame from the confined Linux test worker."""
+"""Display a single bundled frame from the confined desktop test worker."""
 
 import argparse
 import os
@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from check_boundary import build_worker, linux
+from check_boundary import build_worker, verify
 
 HEADER = b"AETHER1\n"
 SIZE = 480 * 320 * 4
@@ -73,6 +73,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="close after mapping the window")
     args = parser.parse_args()
-    if sys.platform != "linux" or platform.machine() != "x86_64":
-        parser.error("Preview requires Linux x86-64")
-    show(linux(build_worker(), ["--preview"], capture=capture), args.smoke)
+    if (sys.platform, platform.machine()) not in {("linux", "x86_64"), ("darwin", "arm64")}:
+        parser.error("Preview requires Linux x86-64 or macOS arm64")
+    show(verify(build_worker(), capture=capture), args.smoke)

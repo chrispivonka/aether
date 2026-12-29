@@ -45,7 +45,6 @@ fn check_boundary(restricted: bool, path: &str, port: u16) {
     ] {
         assert!(std::env::var_os(name).is_none(), "inherited {name}");
     }
-    println!("BOUNDARY_OK");
 }
 
 fn main() {
@@ -56,13 +55,16 @@ fn main() {
     // Only this test executable can enter Servo child mode.
     let mode = args.next();
     let probe = match mode.as_deref() {
-        Some("--control" | "--restricted") => {
-            let restricted = mode.as_deref() == Some("--restricted");
+        Some("--control" | "--restricted" | "--preview") => {
+            let restricted = mode.as_deref() != Some("--control");
             let path = args.next().expect("fixture path");
             let port = args.next().expect("fixture port").parse().unwrap();
             check_boundary(restricted, &path, port);
             if !restricted {
                 return;
+            }
+            if mode.as_deref() == Some("--restricted") {
+                println!("BOUNDARY_OK");
             }
             false
         }

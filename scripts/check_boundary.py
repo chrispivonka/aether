@@ -69,7 +69,7 @@ def linux(worker, args, *, capture=None):
         run(cmd, ["BOUNDARY_OK", "WEBVIEW_OK"], pass_fds=(fd,))
 
 
-def macos(worker, args, root):
+def macos(worker, args, root, *, capture=None):
     # Sign only a disposable app. No client networking or file exceptions.
     app = root / "AetherBoundary.app"
     binary = app / "Contents/MacOS/AetherBoundary"
@@ -83,10 +83,12 @@ def macos(worker, args, root):
     subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements",
                     entitlements, app], check=True)
     subprocess.run(["codesign", "--verify", "--strict", app], check=True)
+    if capture is not None:
+        return capture([binary, *args])
     run([binary, *args], ["BOUNDARY_OK", "WEBVIEW_OK"])
 
 
-def verify(worker):
+def verify(worker, *, capture=None):
     print(f"Isolation check on {platform.system()} {platform.machine()}", flush=True)
     with tempfile.TemporaryDirectory() as folder, socket.socket() as listener:
         root = Path(folder).resolve()
@@ -97,15 +99,16 @@ def verify(worker):
         listener.listen(2)
         listener.settimeout(2)
         fixture = [str(canary), str(listener.getsockname()[1])]
-        run([worker, "--control", *fixture], ["CONTROL_OK"])
-        connection, _ = listener.accept()
-        connection.close()
+        if capture is None:
+            run([worker, "--control", *fixture], ["CONTROL_OK"])
+            connection, _ = listener.accept()
+            connection.close()
 
-        args = ["--restricted", *fixture]
+        args = ["--restricted" if capture is None else "--preview", *fixture]
         if sys.platform == "linux":
-            linux(worker, args)
+            result = linux(worker, args, capture=capture)
         elif sys.platform == "darwin":
-            macos(worker, args, root)
+            result = macos(worker, args, root, capture=capture)
         else:
             raise RuntimeError("No containment implementation for this OS")
         listener.setblocking(False)
@@ -118,7 +121,8 @@ def verify(worker):
             raise RuntimeError("The restricted process reached the listener")
         if canary.read_bytes() != b"aether-test-only":
             raise RuntimeError("Fixture changed")
-        print("Host verified unchanged file and no second connection")
+        print("Host verified unchanged file and no restricted connection")
+        return result
 
 
 if __name__ == "__main__":

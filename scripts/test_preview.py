@@ -3,6 +3,10 @@ import subprocess
 import sys
 import unittest
 
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from check_boundary import verify
 from preview import capture, show
 
 FRAME = r"import sys; sys.stdout.buffer.write(b'AETHER1\n'+bytes(range(256))*2400)"
@@ -31,6 +35,44 @@ class PreviewTests(unittest.TestCase):
         for prefix in ["", FRAME + "; sys.stdout.close(); "]:
             with self.assertRaises((TimeoutError, subprocess.TimeoutExpired)):
                 feed(prefix + "import time; time.sleep(10)", timeout=0.3)
+
+    def simulate(self, *, connected=False, changed=False, signing_error=False):
+        def receive(command):
+            binary, mode, canary, port = command
+            self.assertEqual(mode, "--preview")
+            self.assertEqual(port, "4567")
+            self.assertEqual(binary.name, "AetherBoundary")
+            if changed:
+                Path(canary).write_bytes(b"changed")
+            return b"frame"
+
+        with patch("check_boundary.sys.platform", "darwin"), \
+                patch("check_boundary.socket.socket") as sock, \
+                patch("check_boundary.subprocess.run") as run:
+            listener = sock.return_value.__enter__.return_value
+            listener.getsockname.return_value = ("127.0.0.1", 4567)
+            if connected:
+                listener.accept.return_value = (Mock(), None)
+            else:
+                listener.accept.side_effect = BlockingIOError
+            if signing_error:
+                run.side_effect = subprocess.CalledProcessError(1, "codesign")
+            result = verify(Path(__file__), capture=receive)
+            self.assertEqual([call.args[0][:2] for call in run.call_args_list],
+                             [["codesign", "--force"], ["codesign", "--verify"]])
+            return result
+
+    def test_signed_preview(self):
+        self.assertEqual(self.simulate(), b"frame")
+
+    def test_reject_host_side_violations(self):
+        for option in ("changed", "connected"):
+            with self.subTest(option=option), self.assertRaises(RuntimeError):
+                self.simulate(**{option: True})
+
+    def test_no_retry_after_signing_failure(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.simulate(signing_error=True)
 
     def test_missing_launcher(self):
         with self.assertRaises(FileNotFoundError):

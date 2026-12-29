@@ -52,6 +52,13 @@ jobs:
           sw_vers
           uname -m
           python3 scripts/smoke.py
+      - name: Check signed macOS preview
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        run: |
+          brew install python-tk@3.14
+          python="$(brew --prefix python@3.14)/bin/python3.14"
+          "$python" scripts/test_preview.py
+          "$python" scripts/preview.py --smoke
       - name: Check Windows startup and shutdown
         if: runner.os == 'Windows'
         shell: pwsh
