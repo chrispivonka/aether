@@ -127,8 +127,8 @@ fn main() {
     });
     assert!(guard.blocked.borrow().is_empty());
     if mode.as_deref() == Some("--preview") {
-        use std::io::Write;
         use euclid::{Box2D, Size2D};
+        use std::io::Write;
 
         wait(&|| ready.get());
         context.make_current().unwrap();
