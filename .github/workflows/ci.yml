@@ -46,19 +46,26 @@ jobs:
       - name: Build and test desktop
         shell: bash
         run: bash scripts/verify.sh desktop
+      - name: Locate the native desktop binary
+        id: native-host
+        if: runner.os != 'Windows' && !cancelled()
+        shell: bash
+        run: |
+          test -x target/debug/aether
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
       - name: Check native frame parsing and scaling
-        if: runner.os != 'Windows' && !cancelled() && hashFiles('target/debug/aether') != ''
+        if: runner.os != 'Windows' && !cancelled() && steps.native-host.outputs.ready == 'true'
         run: cargo test --locked -p aether --bin aether
       - name: Test the native Linux host with synthetic and malformed replies
-        if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
+        if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
         timeout-minutes: 3
         run: xvfb-run -a /usr/bin/python3 scripts/test_live_host.py
       - name: Test the native macOS host with synthetic and malformed replies
-        if: runner.os == 'macOS' && !cancelled() && hashFiles('target/debug/aether') != ''
+        if: runner.os == 'macOS' && !cancelled() && steps.native-host.outputs.ready == 'true'
         timeout-minutes: 3
         run: python3 scripts/test_live_host.py
       - name: Present synthetic pixels in the Linux desktop host
-        if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
+        if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
         run: xvfb-run -a /usr/bin/python3 scripts/test_preview.py --native
       - name: Check macOS startup and shutdown
         if: runner.os == 'macOS'
@@ -67,15 +74,19 @@ jobs:
           uname -m
           python3 scripts/smoke.py
       - name: Check signed macOS preview
-        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64' && !cancelled() && steps.native-host.outputs.ready == 'true'
         run: |
           brew install python-tk@3.14
           python="$(brew --prefix python@3.14)/bin/python3.14"
           "$python" scripts/test_preview.py
           "$python" scripts/preview.py --smoke
           "$python" scripts/preview.py --native --smoke
-          "$python" scripts/test_live.py
-          "$python" scripts/preview.py --live --smoke
+      - name: Check signed live worker and window resize
+        if: runner.os == 'macOS' && runner.arch == 'ARM64' && !cancelled() && steps.native-host.outputs.ready == 'true'
+        timeout-minutes: 5
+        run: |
+          python3 scripts/test_live.py
+          python3 scripts/preview.py --live --smoke
       - name: Check Windows startup and shutdown
         if: runner.os == 'Windows'
         shell: pwsh
@@ -100,7 +111,7 @@ jobs:
           /usr/bin/python3 scripts/test_live.py
           xvfb-run -a /usr/bin/python3 scripts/preview.py --live --smoke
       - name: Check Wayland startup with software rendering
-        if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
+        if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
         timeout-minutes: 2
         run: |
           unset DISPLAY WAYLAND_SOCKET
