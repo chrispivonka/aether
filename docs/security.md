@@ -68,6 +68,17 @@ The pixel input alone cannot prove who produced the frame. Only a run through
 the launcher exercises confinement. The smoke marker confirms presentation,
 not visual correctness. The normal startup path still runs Servo in process.
 
+### Linux worker capture
+
+![Bundled Aether page rendered by the Linux worker](linux-worker.png)
+
+On Debian 13 x86-64 with Servo 0.9.0, the first compositor notification
+produced a uniform frame in five consecutive runs. The worker now requests
+a viewport screenshot and continues painting until Servo reports completion.
+Five consecutive restricted captures then passed the file, loopback and
+frame checks. The image above is the decoded worker output, before native
+presentation. It contains only the bundled document.
+
 ## Tk preview and worker checks
 
 On macOS arm64 use a Tk-enabled Python with Xcode Command Line Tools.
@@ -97,8 +108,7 @@ xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
 The window test uses synthetic pixels and requires Xvfb and xauth. It does not test confinement.
 The Linux preview uses the same Bubblewrap and seccomp launcher as the restricted
 test. It never runs the unrestricted control or retries without confinement.
-On both platforms, the preview worker must first fail to read or open a sibling fixture for writing and fail to connect to a loopback listener. The parent rejects the frame if the fixture changes or a connection arrives. Run the separate boundary test for the unrestricted positive control. The worker loads only the bundled page in a disposable profile. After a frame
-notification it paints once and writes `AETHER1\n` followed by exactly 480 × 320
+On both platforms, the preview worker must first fail to read or open a sibling fixture for writing and fail to connect to a loopback listener. The parent rejects the frame if the fixture changes or a connection arrives. Run the separate boundary test for the unrestricted positive control. The worker loads only the bundled page in a disposable profile. Once the viewport screenshot is ready it writes `AETHER1\n` followed by exactly 480 × 320
 RGBA pixels. The host rejects malformed, oversized, truncated, uniform or late
 frames and unsuccessful exits. It discards alpha and supplies its own fixed
 image header. The worker cannot request UI actions through this pipe.

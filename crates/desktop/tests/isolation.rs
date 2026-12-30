@@ -4,7 +4,7 @@
 #[path = "../src/offline.rs"]
 mod offline;
 
-use servo::{RenderingContext, ServoBuilder, SoftwareRenderingContext, WebViewBuilder};
+use servo::{ServoBuilder, SoftwareRenderingContext, WebViewBuilder};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize;
@@ -98,13 +98,7 @@ fn main() {
     });
     let context = Rc::new(SoftwareRenderingContext::new(PhysicalSize::new(480, 320)).unwrap());
     let servo = ServoBuilder::default().opts(options).build();
-    let ready = Rc::new(std::cell::Cell::new(false));
-    let signal = ready.clone();
-    let guard = Rc::new(offline::Offline::new(move |frame| {
-        if frame {
-            signal.set(true);
-        }
-    }));
+    let guard = Rc::new(offline::Offline::new(|_| {}));
     servo.set_delegate(guard.clone());
     let view = WebViewBuilder::new(&servo, context.clone())
         .url(aether_core::start_page())
@@ -129,14 +123,21 @@ fn main() {
     });
     assert!(guard.blocked.borrow().is_empty());
     if mode.as_deref() == Some("--preview") {
-        use euclid::{Box2D, Size2D};
+        use std::cell::RefCell;
         use std::io::Write;
 
-        wait(&|| ready.get());
-        context.make_current().unwrap();
-        view.paint();
-        let rect = Box2D::from_size(Size2D::new(480, 320));
-        let image = context.read_to_image(rect).expect("software frame");
+        // A completed load can still have a blank first compositor frame.
+        // Wait for Servo to finish rendering before sending any bytes.
+        let result = Rc::new(RefCell::new(None));
+        let target = result.clone();
+        view.take_screenshot(None, move |frame| {
+            *target.borrow_mut() = Some(frame);
+        });
+        wait(&|| {
+            view.paint();
+            result.borrow().is_some()
+        });
+        let image = result.borrow_mut().take().unwrap().expect("software frame");
         assert_eq!(image.dimensions(), (480, 320));
         let mut output = std::io::stdout().lock();
         output.write_all(b"AETHER1\n").unwrap();
