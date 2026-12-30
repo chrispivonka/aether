@@ -48,7 +48,27 @@ the unrestricted control passed but Bubblewrap could not set up the UID map.
 This launch failure provides no evidence about restricted rendering on that runner.
 Keep the check enabled and use a host that already supports unprivileged user namespaces.
 
-## Opt-in desktop preview
+## Native Aether preview
+
+Run `cargo build --locked -p aether` and the boundary check first. On Linux
+x86-64 use `/usr/bin/python3 scripts/preview.py --native`. On Apple silicon use
+`python3 scripts/preview.py --native`. This mode does not require Tk. Append
+`--smoke` to exit on the first successful presentation. The commands below
+without `--native` still exercise the original Tk preview.
+
+After the confined worker exits and the fixture checks pass, the launcher
+pipes one 480 × 320 RGB frame into the Aether executable. The `--offline-frame`
+entry point checks the exact fixed header, length, EOF and nonuniform pixels
+before opening a winit window. It starts no Servo instance. It uses softbuffer
+to redraw the same pixels, preserving aspect ratio on resize. Window title,
+close and resize remain under host control. There is no return channel, input
+forwarding, clipboard protocol, URL handling or retry with the ordinary renderer.
+
+The pixel input alone cannot prove who produced the frame. Only a run through
+the launcher exercises confinement. The smoke marker confirms presentation,
+not visual correctness. The normal startup path still runs Servo in process.
+
+## Tk preview and worker checks
 
 On macOS arm64 use a Tk-enabled Python with Xcode Command Line Tools.
 The launcher signs a fresh copy of the helper with only the App Sandbox

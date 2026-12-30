@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from check_boundary import build_worker, verify
+from check_boundary import ROOT, build_worker, verify
 
 HEADER = b"AETHER1\n"
 SIZE = 480 * 320 * 4
@@ -52,6 +52,16 @@ def capture(command, *, pass_fds=(), timeout=110):
     return b"P6\n480 320\n255\n" + rgb
 
 
+def show_native(frame, smoke):
+    command = ["cargo", "run", "--locked", "-p", "aether", "--", "--offline-frame"]
+    if smoke:
+        command.append("--smoke-test")
+    result = subprocess.run(command, cwd=ROOT, input=frame, check=True,
+                            stdout=subprocess.PIPE, timeout=120 if smoke else None)
+    if smoke and result.stdout.splitlines() != [b"AETHER_PREVIEW_PRESENTED"]:
+        raise RuntimeError("Native preview exited without presenting a frame")
+
+
 def show(frame, smoke):
     import tkinter as tk
 
@@ -72,7 +82,10 @@ def show(frame, smoke):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="close after mapping the window")
+    parser.add_argument("--native", action="store_true", help="present in the Aether desktop binary")
     args = parser.parse_args()
     if (sys.platform, platform.machine()) not in {("linux", "x86_64"), ("darwin", "arm64")}:
         parser.error("Preview requires Linux x86-64 or macOS arm64")
-    show(verify(build_worker(), capture=capture), args.smoke)
+    frame = verify(build_worker(), capture=capture)
+    display = show_native if args.native else show
+    display(frame, args.smoke)

@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from check_boundary import verify
-from preview import capture, show
+from preview import capture, show, show_native
 
 FRAME = r"import sys; sys.stdout.buffer.write(b'AETHER1\n'+bytes(range(256))*2400)"
 
@@ -74,13 +74,26 @@ class PreviewTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.simulate(signing_error=True)
 
+    @patch("preview.subprocess.run")
+    def test_native_requires_presentation(self, run):
+        for output in (b"", b"AETHER_FRAME_OK", b"AETHER_PREVIEW_PRESENTED\nextra"):
+            run.return_value.stdout = output
+            with self.assertRaises(RuntimeError):
+                show_native(b"pixels", True)
+        run.return_value.stdout = b"AETHER_PREVIEW_PRESENTED\n"
+        show_native(b"pixels", True)
+        self.assertEqual(run.call_args.kwargs["input"], b"pixels")
+        self.assertEqual(run.call_args.args[0][-2:], ["--offline-frame", "--smoke-test"])
+
     def test_missing_launcher(self):
         with self.assertRaises(FileNotFoundError):
             capture(["/nonexistent/aether-preview"])
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--window"]:
+    if sys.argv[1:] == ["--native"]:
+        show_native(feed(FRAME), smoke=True)
+    elif sys.argv[1:] == ["--window"]:
         show(feed(FRAME), smoke=True)
     else:
         unittest.main()

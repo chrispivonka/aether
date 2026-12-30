@@ -46,6 +46,12 @@ jobs:
       - name: Build and test desktop
         shell: bash
         run: bash scripts/verify.sh desktop
+      - name: Check native frame parsing and scaling
+        if: runner.os != 'Windows' && !cancelled() && hashFiles('target/debug/aether') != ''
+        run: cargo test --locked -p aether --bin aether
+      - name: Present synthetic pixels in the Linux desktop host
+        if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
+        run: xvfb-run -a /usr/bin/python3 scripts/test_preview.py --native
       - name: Check macOS startup and shutdown
         if: runner.os == 'macOS'
         run: |
@@ -59,6 +65,7 @@ jobs:
           python="$(brew --prefix python@3.14)/bin/python3.14"
           "$python" scripts/test_preview.py
           "$python" scripts/preview.py --smoke
+          "$python" scripts/preview.py --native --smoke
       - name: Check Windows startup and shutdown
         if: runner.os == 'Windows'
         shell: pwsh
@@ -77,7 +84,9 @@ jobs:
       - name: Check confined offline preview
         if: runner.os == 'Linux' && runner.arch == 'X64'
         timeout-minutes: 4
-        run: xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke
+        run: |
+          xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke
+          xvfb-run -a /usr/bin/python3 scripts/preview.py --native --smoke
       - name: Check Wayland startup with software rendering
         if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
         timeout-minutes: 2

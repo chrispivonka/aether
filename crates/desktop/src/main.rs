@@ -5,7 +5,9 @@
 // Adapted from Servo v0.9.0, components/servo/examples/winit_minimal.rs.
 #![forbid(unsafe_code)]
 
+mod frame;
 mod offline;
+mod preview;
 
 use std::cell::Cell;
 use std::error::Error;
@@ -26,6 +28,9 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::Window;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if std::env::args_os().any(|arg| arg == "--offline-frame") {
+        return preview::run(std::env::args_os().any(|arg| arg == "--smoke-test"));
+    }
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .map_err(|_| "TLS provider already initialized")?;
