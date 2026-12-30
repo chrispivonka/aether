@@ -77,6 +77,7 @@ impl Preview {
         if self.smoke && self.live.is_some() {
             if let Some(first) = self.first {
                 if frame.dimensions() != first {
+                    self.smoke = false;
                     eprintln!("AETHER_LIVE_PRESENTED");
                     events.exit();
                 }
@@ -87,6 +88,8 @@ impl Preview {
                     .request_inner_size(LogicalSize::new(640., 400.));
             }
         } else if self.smoke {
+            // A platform can deliver another redraw before exit takes effect.
+            self.smoke = false;
             println!("AETHER_PREVIEW_PRESENTED");
             events.exit();
         }

@@ -76,11 +76,12 @@ class PreviewTests(unittest.TestCase):
 
     @patch("preview.subprocess.run")
     def test_native_requires_presentation(self, run):
-        for output in (b"", b"AETHER_FRAME_OK", b"AETHER_PREVIEW_PRESENTED\nextra"):
+        for output in (b"", b"AETHER_FRAME_OK", b"AETHER_PREVIEW_PRESENTED\nextra",
+                       b"AETHER_PREVIEW_PRESENTED\n" * 2):
             run.return_value.stdout = output
             with self.assertRaises(RuntimeError):
                 show_native(b"pixels", True)
-        run.return_value.stdout = b"AETHER_PREVIEW_PRESENTED\n"
+        run.return_value.stdout = b"\nAETHER_PREVIEW_PRESENTED\r\n\n"
         show_native(b"pixels", True)
         self.assertEqual(run.call_args.kwargs["input"], b"pixels")
         self.assertEqual(run.call_args.args[0][-2:], ["--offline-frame", "--smoke-test"])

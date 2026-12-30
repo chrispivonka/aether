@@ -58,8 +58,13 @@ def show_native(frame, smoke):
         command.append("--smoke-test")
     result = subprocess.run(command, cwd=ROOT, input=frame, check=True,
                             stdout=subprocess.PIPE, timeout=120 if smoke else None)
-    if smoke and result.stdout.splitlines() != [b"AETHER_PREVIEW_PRESENTED"]:
-        raise RuntimeError("Native preview exited without presenting a frame")
+    if smoke:
+        lines = [line for line in result.stdout.splitlines() if line]
+        if lines != [b"AETHER_PREVIEW_PRESENTED"]:
+            raise RuntimeError(
+                f"Expected exactly one native presentation marker, got "
+                f"{lines.count(b'AETHER_PREVIEW_PRESENTED')} in {len(lines)} nonempty lines"
+            )
 
 
 def show(frame, smoke):

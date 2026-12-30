@@ -66,6 +66,14 @@ to scroll and use the mouse wheel to return. Escape closes the window.
 The smoke test requires successful presentation at two different viewport
 sizes. The separate worker test checks resize, idle replies, input and EOF.
 
+After `cargo build --locked -p aether`, run `python3 scripts/test_live_host.py`
+on a graphical macOS or Linux desktop. For a headless Linux host install
+Xvfb, xauth and libxkbcommon-x11-0, then use
+`xvfb-run -a /usr/bin/python3 scripts/test_live_host.py`. The test launches
+the native window against a synthetic worker and requires a resize plus
+clean rejection of a truncated frame, an unknown reply and an idle first
+reply. It provides no OS containment evidence.
+
 The launcher starts a confined Servo test worker and a separate winit host.
 The worker checks file and loopback denials before opening its WebView.
 The launcher verifies the sibling file and listener again after shutdown.
