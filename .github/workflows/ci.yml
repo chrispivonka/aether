@@ -66,6 +66,8 @@ jobs:
           "$python" scripts/test_preview.py
           "$python" scripts/preview.py --smoke
           "$python" scripts/preview.py --native --smoke
+          "$python" scripts/test_live.py
+          "$python" scripts/preview.py --live --smoke
       - name: Check Windows startup and shutdown
         if: runner.os == 'Windows'
         shell: pwsh
@@ -87,6 +89,8 @@ jobs:
         run: |
           xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke
           xvfb-run -a /usr/bin/python3 scripts/preview.py --native --smoke
+          /usr/bin/python3 scripts/test_live.py
+          xvfb-run -a /usr/bin/python3 scripts/preview.py --live --smoke
       - name: Check Wayland startup with software rendering
         if: runner.os == 'Linux' && !cancelled() && hashFiles('target/debug/aether') != ''
         timeout-minutes: 2

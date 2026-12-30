@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Display a single bundled frame from the confined desktop test worker."""
+"""Display the bundled page from the confined desktop test worker."""
 
 import argparse
 import os
@@ -81,11 +81,17 @@ def show(frame, smoke):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--smoke", action="store_true", help="close after mapping the window")
-    parser.add_argument("--native", action="store_true", help="present in the Aether desktop binary")
+    parser.add_argument("--smoke", action="store_true", help="exit after presentation checks")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true", help="use a persistent confined renderer")
+    mode.add_argument("--native", action="store_true", help="present in the Aether desktop binary")
     args = parser.parse_args()
     if (sys.platform, platform.machine()) not in {("linux", "x86_64"), ("darwin", "arm64")}:
         parser.error("Preview requires Linux x86-64 or macOS arm64")
+    if args.live:
+        from live import run_live
+        run_live(args.smoke)
+        sys.exit(0)
     frame = verify(build_worker(), capture=capture)
     display = show_native if args.native else show
     display(frame, args.smoke)

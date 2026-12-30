@@ -88,7 +88,9 @@ def macos(worker, args, root, *, capture=None):
     run([binary, *args], ["BOUNDARY_OK", "WEBVIEW_OK"])
 
 
-def verify(worker, *, capture=None):
+def verify(worker, *, capture=None, live=False):
+    if live and capture is None:
+        raise ValueError("Live mode requires a host")
     print(f"Isolation check on {platform.system()} {platform.machine()}", flush=True)
     with tempfile.TemporaryDirectory() as folder, socket.socket() as listener:
         root = Path(folder).resolve()
@@ -104,7 +106,8 @@ def verify(worker, *, capture=None):
             connection, _ = listener.accept()
             connection.close()
 
-        args = ["--restricted" if capture is None else "--preview", *fixture]
+        mode = "--restricted" if capture is None else "--preview"
+        args = ["--live" if live else mode, *fixture]
         if sys.platform == "linux":
             result = linux(worker, args, capture=capture)
         elif sys.platform == "darwin":

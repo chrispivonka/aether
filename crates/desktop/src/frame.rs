@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! A fixed, one-way pixel input. No paths, codecs, URLs or window commands.
+//! Host-sized pixel buffers. No paths, codecs, URLs or window commands.
 use std::io::{self, Read};
 
 pub const WIDTH: usize = 480;
@@ -7,7 +7,7 @@ pub const HEIGHT: usize = 320;
 const HEADER: &[u8] = b"P6\n480 320\n255\n";
 const LENGTH: usize = HEADER.len() + WIDTH * HEIGHT * 3;
 
-pub struct Frame(Vec<u32>);
+pub struct Frame(Vec<u32>, usize, usize);
 
 impl Frame {
     pub fn read(input: impl Read) -> io::Result<Self> {
@@ -31,22 +31,50 @@ impl Frame {
                 "Blank offline frame",
             ));
         }
-        Ok(Self(pixels))
+        Ok(Self(pixels, WIDTH, HEIGHT))
+    }
+
+    pub fn reply(input: &mut impl Read, width: u16, height: u16) -> io::Result<Option<Self>> {
+        let mut tag = [0];
+        input.read_exact(&mut tag)?;
+        match tag[0] {
+            b'I' => return Ok(None),
+            b'F' => {}
+            _ => return Err(io::ErrorKind::InvalidData.into()),
+        }
+        let (w, h) = (width as usize, height as usize);
+        let mut data = vec![0; w * h * 4];
+        input.read_exact(&mut data)?;
+        let pixels = data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|[r, g, b, _]| u32::from_be_bytes([0, *r, *g, *b]))
+            .collect();
+        Ok(Some(Self(pixels, w, h)))
+    }
+
+    pub fn dimensions(&self) -> (usize, usize) {
+        (self.1, self.2)
     }
 
     // Preserve aspect ratio when moving between displays with different scales.
     pub fn paint(&self, out: &mut [u32], width: usize) {
         let height = out.len() / width;
-        let w = width.min(height * WIDTH / HEIGHT).max(1);
-        let h = height.min(width * HEIGHT / WIDTH).max(1);
+        if (width, height) == self.dimensions() {
+            out.copy_from_slice(&self.0);
+            return;
+        }
+        let w = width.min(height * self.1 / self.2).max(1);
+        let h = height.min(width * self.2 / self.1).max(1);
         let left = (width - w) / 2;
         let top = (height - h) / 2;
         out.fill(0x090c20);
         for y in 0..h {
             let start = (top + y) * width + left;
-            let row = y * HEIGHT / h * WIDTH;
+            let row = y * self.2 / h * self.1;
             for (x, pixel) in out[start..start + w].iter_mut().enumerate() {
-                *pixel = self.0[row + x * WIDTH / w];
+                *pixel = self.0[row + x * self.1 / w];
             }
         }
     }
@@ -78,6 +106,17 @@ mod tests {
         let mut stream = extra.as_slice();
         assert!(Frame::read(&mut stream).is_err());
         assert_eq!(stream, &[2]);
+    }
+
+    #[test]
+    fn live_replies_are_bounded_by_the_host() {
+        let mut stream = &b"F\x01\x02\x03\xffI"[..];
+        let frame = Frame::reply(&mut stream, 1, 1).unwrap().unwrap();
+        assert_eq!(frame.0, [0x010203]);
+        assert!(Frame::reply(&mut stream, 1, 1).unwrap().is_none());
+        for payload in [b"".as_slice(), b"F123", b"X", b"AETHER1"] {
+            assert!(Frame::reply(&mut &payload[..], 1, 1).is_err());
+        }
     }
 
     #[test]

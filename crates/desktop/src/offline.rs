@@ -104,3 +104,13 @@ impl WebViewDelegate for Offline {
         (self.redraw)(true);
     }
 }
+
+// Override Servo's system clipboard delegate for every offline WebView.
+// No clipboard content crosses the worker boundary, even for trusted input.
+impl servo::ClipboardDelegate for Offline {
+    fn get_text(&self, _: WebView, request: servo::StringRequest) {
+        request.failure("Clipboard unavailable in offline mode".to_owned());
+    }
+    fn set_text(&self, _: WebView, _: String) {}
+    fn clear(&self, _: WebView) {}
+}

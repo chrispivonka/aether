@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 mod frame;
+mod live;
 mod offline;
 mod preview;
+mod wire;
 
 use std::cell::Cell;
 use std::error::Error;
@@ -28,8 +30,9 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::Window;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    if std::env::args_os().any(|arg| arg == "--offline-frame") {
-        return preview::run(std::env::args_os().any(|arg| arg == "--smoke-test"));
+    let live = std::env::args_os().any(|arg| arg == "--live-frame");
+    if live || std::env::args_os().any(|arg| arg == "--offline-frame") {
+        return preview::run(live, std::env::args_os().any(|arg| arg == "--smoke-test"));
     }
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
@@ -119,6 +122,7 @@ impl AppState {
         let view = WebViewBuilder::new(&servo, rendering_context.clone())
             .url(aether_core::start_page())
             .hidpi_scale_factor(Scale::new(display.window.scale_factor() as f32))
+            .clipboard_delegate(policy.clone())
             .delegate(policy)
             .build();
         Ok(Self {

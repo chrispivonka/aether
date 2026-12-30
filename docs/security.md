@@ -4,7 +4,7 @@
 
 ## What is isolated today
 
-Aether uses a single process and temporary Servo storage. The host owns the window and delegates. A renderer compromise could reach the host's files, network, clipboard and native UI privileges on every desktop. The current policy controls requests exposed by Servo. It cannot contain arbitrary code running in the host process.
+Ordinary Aether startup uses a single process and temporary Servo storage. The host owns the window and delegates. A renderer compromise could reach the host's files, network, clipboard and native UI privileges on every desktop. The current policy controls requests exposed by Servo. It cannot contain arbitrary code running in the host process.
 
 Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0.9.0/components/servo/servo.rs#L1001) with [multiprocess and sandbox off by default](https://github.com/servo/servo/blob/v0.9.0/components/config/opts.rs#L249-L254). The [child launcher](https://github.com/servo/servo/blob/v0.9.0/components/constellation/sandboxing.rs#L145-L245) and [sandbox activation](https://github.com/servo/servo/blob/v0.9.0/components/servo/servo.rs#L1505-L1535) depend on architecture. A compiled feature or a separate PID alone cannot establish isolation.
 
@@ -26,6 +26,7 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 | Resource loads | Cancel other requests in both the global and per-view hooks, including direct loads reaching those hooks. |
 | Popups and privileged UI | Drop new-view requests without a builder. Deny permission prompts, protocol registration and DevTools connections. Never delegate native controls to the page. |
 | Files, downloads and external schemes | No file picker, save handler, shell launch or automatic download. Do not open external handlers. |
+| Clipboard | All offline WebViews override the system clipboard handler. Reads fail and writes and clears are ignored. This does not prove OS-level pasteboard isolation. |
 | Certificates | Keep certificate validation enabled. No override, retry over HTTP, or warning bypass. TLS behavior still needs a live fixture before enabling the network. |
 
 ## Reproduce
@@ -48,7 +49,49 @@ the unrestricted control passed but Bubblewrap could not set up the UID map.
 This launch failure provides no evidence about restricted rendering on that runner.
 Keep the check enabled and use a host that already supports unprivileged user namespaces.
 
-## Native Aether preview
+## Live native preview
+
+Run the boundary check above first. On Linux x86-64 run the following from
+the repository root. On macOS arm64 use `python3` with Xcode Command Line
+Tools. The live path does not need Tk.
+
+```sh
+/usr/bin/python3 scripts/test_live.py
+/usr/bin/python3 scripts/preview.py --live --smoke
+/usr/bin/python3 scripts/preview.py --live
+```
+
+Resize the window vertically until the footer is below the fold. Press Down
+to scroll and use the mouse wheel to return. Escape closes the window.
+The smoke test requires successful presentation at two different viewport
+sizes. The separate worker test checks resize, idle replies, input and EOF.
+
+The launcher starts a confined Servo test worker and a separate winit host.
+The worker checks file and loopback denials before opening its WebView.
+The launcher verifies the sibling file and listener again after shutdown.
+Only the bundled document is available. The host controls the title, window
+lifecycle, scale and viewport. It retains at most 16 pending input actions,
+coalesces pointer movement and drops queued input on focus loss or resize.
+Only unmodified Up, Down, Tab, Enter, pointer movement, primary clicks and
+vertical wheel actions are forwarded. There is no text, modifier, clipboard,
+URL, path or shell command in this protocol.
+
+Each nine-byte request contains an action byte followed by big-endian unsigned
+16-bit width, height, x and y. The worker rejects unknown actions, out-of-range
+points and viewports outside 1–1920 by 1–1200. The host permits one outstanding
+request and waits at most 25 seconds for its response. The reply is either
+`I` for idle or `F` followed by exactly width × height × 4 RGBA bytes. Frame
+dimensions come from the host. A background thread handles pipe I/O so the
+window can close during a stalled capture. Idle polling waits 32 ms after a
+reply. This is a software preview, not a frame rate guarantee.
+
+On Debian 13 x86-64, an Xvfb run resized the live window to 480 × 200.
+Down changed 78,040 pixels. Scrolling back restored the original image
+exactly. Escape closed the host and the worker exited cleanly. This test
+does not establish containment of arbitrary native UI calls on macOS or
+Windows. Remote browsing remains disabled.
+
+## Single-frame native Aether preview
 
 Run `cargo build --locked -p aether` and the boundary check first. On Linux
 x86-64 use `/usr/bin/python3 scripts/preview.py --native`. On Apple silicon use
