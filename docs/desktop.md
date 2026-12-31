@@ -60,3 +60,8 @@ On Windows use `python scripts/test_lifecycle.py` after staging the ANGLE DLLs.
 The Windows check observes maximize and restore instead of minimize and restore.
 Each launch has a 60-second limit. These checks leave mixed-density displays,
 visual correctness and user-driven shortcuts for the manual steps above.
+
+Linux CI runs the resize test on Xvfb with `WINIT_X11_SCALE_FACTOR=1.5`
+and under Weston with a resizable desktop shell. The initial smoke checks
+use the default scale. Record the reported scale for each session. An X11
+override cannot demonstrate fractional scaling on Wayland.

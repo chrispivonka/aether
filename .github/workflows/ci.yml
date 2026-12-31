@@ -125,10 +125,11 @@ jobs:
           }
       - name: Check X11 startup with software rendering
         if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           unset WAYLAND_DISPLAY WAYLAND_SOCKET
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/smoke.py
+          WINIT_X11_SCALE_FACTOR=1.5 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/test_lifecycle.py
       - name: Check confined offline preview
         if: matrix.os == 'ubuntu-22.04'
         timeout-minutes: 4
@@ -139,13 +140,14 @@ jobs:
           xvfb-run -a /usr/bin/python3 scripts/preview.py --live --smoke
       - name: Check Wayland startup with software rendering
         if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
-        timeout-minutes: 2
+        timeout-minutes: 5
         run: |
           unset DISPLAY WAYLAND_SOCKET
           XDG_RUNTIME_DIR="$(mktemp -d)"
           export XDG_RUNTIME_DIR
           export WAYLAND_DISPLAY=aether-ci
-          weston --backend=headless-backend.so --shell=kiosk-shell.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
+          printf '[shell]\nlocking=false\n' > "$XDG_RUNTIME_DIR/weston.ini"
+          weston --backend=headless-backend.so --config="$XDG_RUNTIME_DIR/weston.ini" --shell=desktop-shell.so --socket="$WAYLAND_DISPLAY" --idle-time=0 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for _ in {1..100}; do
@@ -155,6 +157,7 @@ jobs:
           done
           test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
           LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/smoke.py
+          LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/test_lifecycle.py
       - name: Probe Servo sandbox on supported Linux hardware
         if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux' && runner.arch == 'X64'
         timeout-minutes: 5
