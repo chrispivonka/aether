@@ -119,6 +119,8 @@ jobs:
           $env:PATH = "$PWD\target\debug;$env:PATH"
           cargo test --locked -p aether --test isolation
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p aether --bin aether
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/test_lifecycle.py
