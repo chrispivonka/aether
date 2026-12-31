@@ -61,6 +61,39 @@ fn wheel(delta: MouseScrollDelta, scale: f64) -> Option<WheelDelta> {
 }
 
 impl Input {
+    fn keyboard(
+        &self,
+        physical_key: PhysicalKey,
+        logical_key: NativeKey,
+        location: KeyLocation,
+        state: ElementState,
+        repeat: bool,
+    ) -> InputEvent {
+        let code = match physical_key {
+            PhysicalKey::Code(code) => format!("{code:?}").parse().unwrap_or(Code::Unidentified),
+            _ => Code::Unidentified,
+        };
+        let location = match location {
+            KeyLocation::Standard => Location::Standard,
+            KeyLocation::Left => Location::Left,
+            KeyLocation::Right => Location::Right,
+            KeyLocation::Numpad => Location::Numpad,
+        };
+        let state = match state {
+            ElementState::Pressed => KeyState::Down,
+            ElementState::Released => KeyState::Up,
+        };
+        InputEvent::Keyboard(KeyboardEvent::new_without_event(
+            state,
+            key(logical_key),
+            code,
+            location,
+            self.modifiers,
+            repeat,
+            self.composing,
+        ))
+    }
+
     fn ime(&mut self, event: Ime, mut send: impl FnMut(InputEvent)) {
         let composition =
             |state, data| InputEvent::Ime(ImeEvent::Composition(CompositionEvent { state, data }));
@@ -177,31 +210,13 @@ impl Input {
                 is_synthetic: false,
                 ..
             } if view.focused() => {
-                let code = match event.physical_key {
-                    PhysicalKey::Code(code) => {
-                        format!("{code:?}").parse().unwrap_or(Code::Unidentified)
-                    }
-                    _ => Code::Unidentified,
-                };
-                let location = match event.location {
-                    KeyLocation::Standard => Location::Standard,
-                    KeyLocation::Left => Location::Left,
-                    KeyLocation::Right => Location::Right,
-                    KeyLocation::Numpad => Location::Numpad,
-                };
-                let state = match event.state {
-                    ElementState::Pressed => KeyState::Down,
-                    ElementState::Released => KeyState::Up,
-                };
-                send(InputEvent::Keyboard(KeyboardEvent::new_without_event(
-                    state,
-                    key(event.logical_key),
-                    code,
-                    location,
-                    self.modifiers,
+                send(self.keyboard(
+                    event.physical_key,
+                    event.logical_key,
+                    event.location,
+                    event.state,
                     event.repeat,
-                    self.composing,
-                )));
+                ));
             }
             _ => {}
         }
@@ -287,7 +302,14 @@ mod tests {
             document.body.replaceChildren(field);
             field.value='abc';
             field.focus();
-            field.setSelectionRange(1,2);
+            field.setSelectionRange(1,1);
+            field.onkeyup=e=>{
+                if(e.key==='ArrowRight' && e.shiftKey && field.selectionStart===1 &&
+                   field.selectionEnd===2)document.title='selected';
+            };
+            window.addEventListener('click',e=>{
+                if(e.button===0 && e.clientX===150 && e.clientY===120)document.title='clicked';
+            });
             field.oninput=()=>{document.title=field.value};
             let seen=false;
             function check(){if(seen && scrollY>0)document.title='scrolled'}
@@ -302,6 +324,24 @@ mod tests {
         );
         wait("ready");
         let mut input = Input::default();
+        input.handle(
+            &view,
+            WindowEvent::ModifiersChanged(ModifiersState::SHIFT.into()),
+        );
+        for state in [ElementState::Pressed, ElementState::Released] {
+            view.notify_input_event(input.keyboard(
+                PhysicalKey::Code(winit::keyboard::KeyCode::ArrowRight),
+                NativeKey::Named(NativeNamed::ArrowRight),
+                KeyLocation::Standard,
+                state,
+                false,
+            ));
+        }
+        wait("selected");
+        input.handle(
+            &view,
+            WindowEvent::ModifiersChanged(ModifiersState::empty().into()),
+        );
         for event in [
             Ime::Enabled,
             Ime::Preedit("に".into(), Some((3, 3))),
@@ -319,6 +359,17 @@ mod tests {
                 position: PhysicalPosition::new(150., 120.),
             },
         );
+        for state in [ElementState::Pressed, ElementState::Released] {
+            input.handle(
+                &view,
+                WindowEvent::MouseInput {
+                    device_id,
+                    button: Button::Left,
+                    state,
+                },
+            );
+        }
+        wait("clicked");
         input.handle(
             &view,
             WindowEvent::MouseWheel {
