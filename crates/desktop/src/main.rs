@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod frame;
+mod lifecycle;
 mod live;
 mod offline;
 mod preview;
@@ -43,8 +44,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     let mut app = App::new(&event_loop);
     event_loop.run_app(&mut app)?;
-    if let App::Failed(reason) = app {
-        return Err(reason.into());
+    match app {
+        App::Failed(reason) => return Err(reason.into()),
+        App::Running(state) if state.probe.is_some() => {
+            if !matches!(state.probe, Some(lifecycle::Probe::Done)) {
+                return Err("Window closed before lifecycle verification finished".into());
+            }
+            drop(state);
+            println!("AETHER_LIFECYCLE_OK");
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -56,6 +65,7 @@ struct AppState {
     rendering_context: Rc<WindowRenderingContext>,
     display: Rc<Display>,
     smoke: bool,
+    probe: Option<lifecycle::Probe>,
     drawable: bool,
 }
 
@@ -131,6 +141,9 @@ impl AppState {
             rendering_context,
             display,
             drawable,
+            probe: std::env::args_os()
+                .any(|arg| arg == "--lifecycle-test")
+                .then(lifecycle::Probe::default),
             smoke: std::env::args_os().any(|arg| arg == "--smoke-test"),
         })
     }
@@ -167,6 +180,12 @@ impl ApplicationHandler<WakerEvent> for App {
         }
     }
 
+    fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        if let Self::Running(state) = self {
+            state.check_transition(event_loop);
+        }
+    }
+
     fn window_event(
         &mut self,
         event_loop: &winit::event_loop::ActiveEventLoop,
@@ -181,13 +200,17 @@ impl ApplicationHandler<WakerEvent> for App {
                 let view = &state.view;
                 view.paint();
                 state.rendering_context.present();
-                if state.smoke
+                if (state.smoke || state.probe.is_some())
                     && state.display.frame_ready.get()
                     && view.load_status() == LoadStatus::Complete
                     && view.page_title().as_deref() == Some("Aether")
                 {
-                    println!("AETHER_FRAME_OK");
-                    event_loop.exit();
+                    if state.probe.is_some() {
+                        state.presented(event_loop);
+                    } else {
+                        println!("AETHER_FRAME_OK");
+                        event_loop.exit();
+                    }
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {

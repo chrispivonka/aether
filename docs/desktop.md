@@ -49,3 +49,12 @@ Repeat the Windows 11 checks above on native graphics hardware.
 The Apple silicon job logs only the default Metal GPU name or its absence. The
 Intel job builds the locked binary on x86-64. Passing that job establishes
 compile support only. Mixed display behavior still requires hardware checks.
+
+## Automated window lifecycle
+
+After building, run `python3 scripts/test_lifecycle.py` in a graphical session.
+The test requires three separate launches of the bundled page. Each must present
+a frame, resize to a different width, receive a new Servo frame and repaint.
+On macOS it also observes native minimize and restore before the last repaint.
+Each launch has a 60-second limit. These checks leave mixed-density displays,
+visual correctness and user-driven shortcuts for the manual steps above.

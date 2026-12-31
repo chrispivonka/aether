@@ -95,6 +95,7 @@ jobs:
           uname -m
           swift -e 'import Metal; print("Metal GPU", MTLCreateSystemDefaultDevice()?.name ?? "unavailable")'
           python3 scripts/smoke.py
+          python3 scripts/test_lifecycle.py
       - name: Check signed macOS preview
         if: runner.os == 'macOS' && runner.arch == 'ARM64' && !cancelled() && steps.native-host.outputs.ready == 'true'
         run: |
