@@ -178,6 +178,7 @@ fn main() {
         });
         let image = result.borrow_mut().take().unwrap().expect("software frame");
         assert_eq!(image.dimensions(), (480, 320));
+        assert_eq!(view.url(), Some(aether_core::start_page()));
         let mut output = std::io::stdout().lock();
         output.write_all(b"AETHER1\n").unwrap();
         output.write_all(image.as_raw()).unwrap();

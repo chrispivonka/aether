@@ -4,7 +4,7 @@
 
 A privacy-first browser experiment for **macOS and Linux**, with Windows as a secondary target, written in Rust and powered by [Servo](https://servo.org/).
 
-The first build opens a native window and asks Servo to paint a bundled page. Resize the window to exercise the rendering path. There is no address bar or general browsing yet. Treat this as a development prototype and keep sensitive data out of it.
+The first build opens a native window and asks Servo to paint a bundled page. Resize the window to exercise the rendering path. An opt-in desktop preview has local navigation controls. General web browsing is disabled. Treat this as a development prototype and keep sensitive data out of it.
 
 ## First usable browser
 
@@ -33,6 +33,26 @@ cargo run --locked -p aether
 ```
 
 Success means a centered Aether title and violet sphere appear, the page repaints after resizing, and closing the window exits the process. The CI matrix checks compilation and core tests. See the [desktop smoke tests](docs/desktop.md) for platform checks and known verification gaps.
+
+### Local navigation preview
+
+After the [confined preview setup](docs/security.md), run
+`/usr/bin/python3 scripts/browser.py` on Linux x86-64 or use the Tk-enabled
+Python from the macOS arm64 instructions. The default winit app is unchanged.
+
+Use the centered field or the toolbar to open `aether://welcome` for a
+confined Servo snapshot. Home returns to `aether://newtab`. Back, Forward,
+Reload and Stop operate on these two local destinations. Use Ctrl+L and
+Ctrl+R (Command on Mac), Alt+Left/Right (Command+[ or ] on Mac), and Escape.
+History lasts only for the current window.
+
+Tk owns the fields, buttons, status and history outside the fixed image.
+Only the host picks a destination. Both fields pass explicit submissions
+to the Rust address classifier over stdin. It uses the core parser without
+search, DNS or network access. A failed or stopped snapshot cannot commit
+history. The worker checks the bundled URL before returning pixels. No
+addresses come from pixel content. The preview does not support redirects,
+remote sites, interactive page input or Windows yet.
 
 ### Reproducing and updating builds
 

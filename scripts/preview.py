@@ -15,7 +15,7 @@ HEADER = b"AETHER1\n"
 SIZE = 480 * 320 * 4
 
 
-def capture(command, *, pass_fds=(), timeout=110):
+def capture(command, *, pass_fds=(), timeout=110, cancel=None):
     """Accept only one fixed-size RGBA frame, EOF and a successful exit."""
     deadline = time.monotonic() + timeout
     data = bytearray()
@@ -27,14 +27,24 @@ def capture(command, *, pass_fds=(), timeout=110):
                 poll.register(child.stdout, selectors.EVENT_READ)
                 while True:
                     remaining = deadline - time.monotonic()
-                    if remaining <= 0 or not poll.select(remaining):
+                    if cancel is not None and cancel.is_set():
+                        raise InterruptedError("Stopped")
+                    if remaining <= 0:
                         raise TimeoutError("Preview worker stalled")
+                    if not poll.select(min(remaining, 0.1) if cancel is not None else remaining):
+                        continue
                     chunk = os.read(child.stdout.fileno(), min(65536, limit + 1 - len(data)))
                     if not chunk:
                         break
                     data.extend(chunk)
                     if len(data) > limit or not HEADER.startswith(data[:len(HEADER)]):
                         raise ValueError("Invalid preview stream")
+            while cancel is not None and child.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Preview worker failed to exit")
+                if cancel.wait(min(0.1, remaining)):
+                    raise InterruptedError("Stopped")
             if child.wait(timeout=max(0, deadline - time.monotonic())):
                 raise RuntimeError("Confined worker failed. Check scripts/check_boundary.py")
             if len(data) != limit:

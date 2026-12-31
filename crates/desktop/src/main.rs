@@ -5,6 +5,7 @@
 // Adapted from Servo v0.9.0, components/servo/examples/winit_minimal.rs.
 #![forbid(unsafe_code)]
 
+mod address;
 mod frame;
 mod input;
 mod lifecycle;
@@ -30,6 +31,9 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::Window;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--classify-address")) {
+        return Ok(address::run()?);
+    }
     let live = std::env::args_os().any(|arg| arg == "--live-frame");
     if live || std::env::args_os().any(|arg| arg == "--offline-frame") {
         return preview::run(live, std::env::args_os().any(|arg| arg == "--smoke-test"));
