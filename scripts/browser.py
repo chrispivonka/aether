@@ -35,20 +35,29 @@ def landscape(canvas, width, height):
         t = (y / height) ** 1.7
         color = "#%02x%02x%02x" % (11+int(55*t), 18+int(73*t), 43+int(113*t))
         canvas.create_rectangle(0, y, width, y+3, fill=color, outline="", tags="sky")
-    for i in range(180):
+    for i in range(60):
         x, y = rng.random()*width, rng.random()*height*.76
         r = 1 + (i % 9 == 0)
         canvas.create_oval(x, y, x+r, y+r, fill="#b0cced", outline="", tags="sky")
-    for band in range(2):
-        for step in range(50):
-            points = []
-            for n in range(61):
-                t = n/60
-                v = .21 + .1*math.sin(t*5+band*1.6) + .035*math.sin(13*t+band)
-                points.extend((width*t, height*(v + (step-25)*(.002+.002*t))))
-            f = math.sin(math.pi*step/50)**3
-            rgb = (15+int(35*f), 24+int((156-104*band)*f), 55+int(124*f))
-            canvas.create_line(*points, fill="#%02x%02x%02x" % rgb, width=4, tags="sky")
+    # A continuous curtain with a turquoise rim and a long indigo falloff.
+    for step in range(100):
+        t = step/99
+        points = []
+        for n in range(121):
+            x = n/120
+            crest = .14 + .096*math.cos(x*5.9) + .035*math.sin(14*x+.3)
+            falloff = .23 + .12*math.cos(x*8) + .035*math.sin(x*28)
+            points.extend((width*x, height*(crest+(t-.77)*falloff)))
+        glow = math.exp(-((t-.76)/.105)**2)
+        haze = math.exp(-((t-.54)/.21)**2)
+        rgb = (11+int(35*haze+14*glow), 18+int(50*haze+143*glow),
+               43+int(112*haze+100*glow))
+        canvas.create_line(*points, fill="#%02x%02x%02x" % rgb, width=max(3, height/200), tags="sky")
+    for i in range(160):
+        x, y = rng.random()*width, rng.random()*height*.68
+        r = rng.choice((.6, .8, 1.2))
+        canvas.create_oval(x-r, y-r, x+r, y+r, fill=rng.choice(("#bcccea", "#667cbb", "#536bad")),
+                           outline="", tags="sky")
     for k, color in enumerate(("#293765", "#18274c", "#0c1732")):
         ridge = [0, height]
         for i in range(91):
@@ -65,11 +74,29 @@ class Browser:
         self.history, self.index = [HOME], 0
         self.pending = None
         self.results = queue.Queue()
+        self.render_lock = threading.Lock()
         self.photo = None
         root.title("Aether  ·  Offline preview")
         root.geometry("960x640")
         root.minsize(720, 480)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        style = ttk.Style(root)
+        if not MAC:
+            style.theme_use("clam")
+            style.configure(".", background="#10182c", foreground="#e5edff",
+                            font=("DejaVu Sans", 10))
+            style.configure("TButton", borderwidth=0, relief="flat", padding=(4, 7),
+                            background="#10182c", focuscolor="#6de2d6")
+            style.map("TButton", background=[("pressed", "#344265"), ("active", "#233253")],
+                      foreground=[("disabled", "#8290ad")])
+            style.configure("TEntry", bordercolor="#394866", lightcolor="#202e48",
+                            darkcolor="#202e48", fieldbackground="#202e48",
+                            insertcolor="#ffffff", padding=(9, 4))
+            style.map("TEntry", bordercolor=[("focus", "#6de2d6")])
+            style.configure("Welcome.TButton", foreground="#0a2532", background="#85e5d9",
+                            padding=(16, 9), font=("DejaVu Sans", 10, "bold"))
+            style.map("Welcome.TButton", background=[("active", "#b2fff2")])
+            style.configure("TLabel", foreground="#aebddd", font=("DejaVu Sans", 9))
         bar = ttk.Frame(root, padding=8)
         bar.pack(fill="x")
         def button(name, command):
@@ -89,13 +116,16 @@ class Browser:
         self.stage = tk.Frame(root, bg="#101932", takefocus=True)
         self.stage.pack(fill="both", expand=True)
         self.page = tk.Label(self.stage, borderwidth=0, highlightthickness=0)
+        self.page.bind("<Button-1>", lambda _: self.focus_page())
         self.home = tk.Canvas(self.stage, highlightthickness=0, bg="#101932")
         self.home.bind("<Configure>", self.draw)
         self.home.create_text(0, 0, text="Aether", fill="white", font=("TkDefaultFont", 40, "bold"), tags="brand")
-        self.home.create_text(0, 0, text="Enter a web address", fill="#cce4ff", font=("TkDefaultFont", 12), tags="prompt")
+        self.home.create_text(0, 0, text="Enter an address to check it offline", fill="#cce4ff", font=("TkDefaultFont", 12), tags="prompt")
         self.center = ttk.Entry(self.home, name="new_tab_address", font=("TkDefaultFont", 14), exportselection=False)
         self.home.create_window(0, 0, window=self.center, height=44, tags="field")
-        self.open_demo = ttk.Button(self.home, text="Open bundled page", command=lambda: self.open(WELCOME))
+        self.open_demo = ttk.Button(self.home, text="Open welcome page", command=lambda: self.open(WELCOME))
+        if not MAC:
+            self.open_demo.configure(style="Welcome.TButton")
         self.home.create_window(0, 0, window=self.open_demo, tags="demo")
         for entry in (self.address, self.center):
             entry.bind("<Return>", lambda e: self.submit(e.widget))
@@ -131,6 +161,9 @@ class Browser:
 
     def escape(self):
         self.cancel()
+        self.focus_page()
+
+    def focus_page(self):
         self.restore()
         self.stage.focus_set()
 
@@ -180,11 +213,14 @@ class Browser:
         token = self.pending = threading.Event()
         self.status.set("Loading bundled page…")
         self.controls()
-        results, fetch = self.results, self.fetch
+        results, fetch, lock = self.results, self.fetch, self.render_lock
 
         def load():
             try:
-                data = fetch(token)
+                with lock:
+                    if token.is_set():
+                        return
+                    data = fetch(token)
             except Exception:
                 data = None
             results.put((token, index, data))

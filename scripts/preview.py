@@ -39,6 +39,12 @@ def capture(command, *, pass_fds=(), timeout=110, cancel=None):
                     data.extend(chunk)
                     if len(data) > limit or not HEADER.startswith(data[:len(HEADER)]):
                         raise ValueError("Invalid preview stream")
+            while cancel is not None and child.poll() is None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Preview worker failed to exit")
+                if cancel.wait(min(0.1, remaining)):
+                    raise InterruptedError("Stopped")
             if child.wait(timeout=max(0, deadline - time.monotonic())):
                 raise RuntimeError("Confined worker failed. Check scripts/check_boundary.py")
             if len(data) != limit:
