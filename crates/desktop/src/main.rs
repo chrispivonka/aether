@@ -50,7 +50,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             if !matches!(state.probe, Some(lifecycle::Probe::Done)) {
                 return Err("Window closed before lifecycle verification finished".into());
             }
+            let delegate = state.delegate.clone();
+            let display = Rc::downgrade(&state.display);
             drop(state);
+            if delegate.upgrade().is_some() || display.upgrade().is_some() {
+                return Err("Desktop delegate or display survived teardown".into());
+            }
             println!("AETHER_LIFECYCLE_OK");
         }
         _ => {}
@@ -64,6 +69,7 @@ struct AppState {
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
     display: Rc<Display>,
+    delegate: std::rc::Weak<offline::Offline>,
     smoke: bool,
     probe: Option<lifecycle::Probe>,
     drawable: bool,
@@ -121,13 +127,17 @@ impl AppState {
             window,
             frame_ready: Cell::new(false),
         });
-        let target = display.clone();
+        let target = Rc::downgrade(&display);
         let policy = Rc::new(offline::Offline::new(move |frame| {
+            let Some(target) = target.upgrade() else {
+                return;
+            };
             if frame {
                 target.frame_ready.set(true);
             }
             target.window.request_redraw();
         }));
+        let delegate = Rc::downgrade(&policy);
         servo.set_delegate(policy.clone());
         let view = WebViewBuilder::new(&servo, rendering_context.clone())
             .url(aether_core::start_page())
@@ -141,6 +151,7 @@ impl AppState {
             rendering_context,
             display,
             drawable,
+            delegate,
             probe: std::env::args_os()
                 .any(|arg| arg == "--lifecycle-test")
                 .then(lifecycle::Probe::default),

@@ -10,6 +10,8 @@ APP = ROOT / "target" / "debug" / ("aether.exe" if os.name == "nt" else "aether"
 
 
 def run():
+    if sys.platform == "linux":
+        print("CPU ticks per second", os.sysconf("SC_CLK_TCK"))
     for cycle in range(1, 4):
         print(f"Window cycle {cycle}", flush=True)
         try:
@@ -27,3 +29,4 @@ def run():
 
 if __name__ == "__main__":
     run()
+

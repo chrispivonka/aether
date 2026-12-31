@@ -14,6 +14,7 @@ pub enum Probe {
     WaitingForChange,
     Restoring,
     Repaint,
+    Idle(Instant, Option<u64>),
     Done,
 }
 
@@ -54,8 +55,9 @@ impl AppState {
             }
             Probe::Repaint => {
                 println!("Repainted {size:?}, scale {}", window.scale_factor());
-                *probe = Probe::Done;
-                event_loop.exit();
+                let start = Instant::now();
+                *probe = Probe::Idle(start, cpu_ticks());
+                event_loop.set_control_flow(ControlFlow::WaitUntil(start + SAMPLE));
             }
             _ => {}
         }
@@ -63,6 +65,21 @@ impl AppState {
 
     pub fn check_transition(&mut self, event_loop: &ActiveEventLoop) {
         let Some(probe) = &mut self.probe else { return };
+        if let Probe::Idle(start, ticks) = *probe {
+            let elapsed = start.elapsed();
+            if elapsed >= SAMPLE {
+                if let (Some(before), Some(after)) = (ticks, cpu_ticks()) {
+                    println!(
+                        "Idle CPU ticks {} in {} ms",
+                        after.saturating_sub(before),
+                        elapsed.as_millis()
+                    );
+                }
+                *probe = Probe::Done;
+                event_loop.exit();
+            }
+            return;
+        }
         let window = &self.display.window;
         if !matches!(probe, Probe::WaitingForChange | Probe::Restoring) {
             return;
@@ -95,5 +112,37 @@ impl AppState {
         event_loop.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(50),
         ));
+    }
+}
+
+const SAMPLE: Duration = Duration::from_secs(2);
+
+// Linux process totals include Servo threads. Fields 14 and 15 follow the
+// parenthesized command name, which may itself contain spaces or parentheses.
+fn cpu_ticks() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    parse_ticks(&stat)
+}
+
+fn parse_ticks(stat: &str) -> Option<u64> {
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    let user = fields.nth(11)?.parse::<u64>().ok()?;
+    user.checked_add(fields.next()?.parse().ok()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_ticks;
+
+    #[test]
+    fn process_ticks_exclude_child_processes() {
+        assert_eq!(
+            parse_ticks("1 (a ) b) S 4 5 6 7 8 9 10 11 12 13 14 15 16 17"),
+            Some(29)
+        );
+        assert_eq!(parse_ticks("1 (truncated) S"), None);
     }
 }

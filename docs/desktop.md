@@ -65,3 +65,10 @@ Linux CI runs the resize test on Xvfb with `WINIT_X11_SCALE_FACTOR=1.5`
 and under Weston with a resizable desktop shell. The initial smoke checks
 use the default scale. Record the reported scale for each session. An X11
 override cannot demonstrate fractional scaling on Wayland.
+
+Each cycle holds the repainted page idle for two seconds and checks weak
+references after dropping the desktop state. A retained delegate or display
+fails the test. Linux logs process CPU ticks (user plus system) and elapsed
+milliseconds. Divide the tick delta by ticks per second and elapsed seconds
+to estimate utilization of one core. This short sample includes settling work,
+has no performance threshold and is separate from ordinary startup.
