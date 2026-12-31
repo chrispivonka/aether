@@ -93,11 +93,7 @@ jobs:
         run: |
           sw_vers
           uname -m
-          system_profiler SPDisplaysDataType -json | python3 -c '
-          import json, sys
-          for gpu in json.load(sys.stdin)["SPDisplaysDataType"]:
-              print("GPU", gpu.get("sppci_model") or gpu.get("_name", "unreported"))
-          '
+          swift -e 'import Metal; print("Metal GPU", MTLCreateSystemDefaultDevice()?.name ?? "unavailable")'
           python3 scripts/smoke.py
       - name: Check signed macOS preview
         if: runner.os == 'macOS' && runner.arch == 'ARM64' && !cancelled() && steps.native-host.outputs.ready == 'true'
@@ -113,32 +109,14 @@ jobs:
         run: |
           python3 scripts/test_live.py
           python3 scripts/preview.py --live --smoke
-      - name: Install Mesa for the headless Windows smoke test
-        if: runner.os == 'Windows'
-        id: mesa
-        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
-        with:
-          msystem: UCRT64
-          update: true
-          cache: false
-          install: mingw-w64-ucrt-x86_64-mesa
-      - name: Check Windows startup and shutdown
+      - name: Check Windows startup and shutdown with ANGLE
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          MSYS_ROOT: ${{ steps.mesa.outputs.msys2-location }}
         run: |
-          $bin = Join-Path $env:MSYS_ROOT 'ucrt64\bin'
-          $driver = Join-Path $PWD 'target\debug\opengl32.dll'
-          $env:PATH = "$bin;$env:PATH"
-          $env:GALLIUM_DRIVER = 'llvmpipe'
-          Copy-Item -LiteralPath (Join-Path $bin 'opengl32.dll') -Destination $driver
-          try {
-            python scripts/smoke.py
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } finally {
-            Remove-Item -LiteralPath $driver
-          }
+          python scripts/build_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
             throw "Aether process survived shutdown"
           }
