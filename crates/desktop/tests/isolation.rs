@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 #![forbid(unsafe_code)]
 
+#[path = "support/live_worker.rs"]
+mod live_worker;
 #[path = "../src/offline.rs"]
 mod offline;
+#[path = "../src/wire.rs"]
+mod wire;
 
 use servo::{ServoBuilder, SoftwareRenderingContext, WebViewBuilder};
 use std::rc::Rc;
@@ -45,7 +49,6 @@ fn check_boundary(restricted: bool, path: &str, port: u16) {
     ] {
         assert!(std::env::var_os(name).is_none(), "inherited {name}");
     }
-    println!("BOUNDARY_OK");
 }
 
 fn main() {
@@ -56,13 +59,16 @@ fn main() {
     // Only this test executable can enter Servo child mode.
     let mode = args.next();
     let probe = match mode.as_deref() {
-        Some("--control" | "--restricted") => {
-            let restricted = mode.as_deref() == Some("--restricted");
+        Some("--control" | "--restricted" | "--preview" | "--live") => {
+            let restricted = mode.as_deref() != Some("--control");
             let path = args.next().expect("fixture path");
             let port = args.next().expect("fixture port").parse().unwrap();
             check_boundary(restricted, &path, port);
             if !restricted {
                 return;
+            }
+            if mode.as_deref() == Some("--restricted") {
+                println!("BOUNDARY_OK");
             }
             false
         }
@@ -89,19 +95,31 @@ fn main() {
         options.sandbox = true;
     }
     // A failed child launch can leave the engine waiting on IPC during teardown.
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(90));
-        eprintln!("Timed out waiting for Servo isolation checks or shutdown");
-        std::process::exit(1);
-    });
+    let live = mode.as_deref() == Some("--live");
+    if !live {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(90));
+            eprintln!("Timed out waiting for Servo isolation checks or shutdown");
+            std::process::exit(1);
+        });
+    }
     let context = Rc::new(SoftwareRenderingContext::new(PhysicalSize::new(480, 320)).unwrap());
     let servo = ServoBuilder::default().opts(options).build();
-    let guard = Rc::new(offline::Offline::new(|_| {}));
+    let dirty = Rc::new(std::cell::Cell::new(true));
+    let signal = dirty.clone();
+    let guard = Rc::new(offline::Offline::new(move |frame| {
+        if frame {
+            signal.set(true);
+        }
+    }));
     servo.set_delegate(guard.clone());
     let view = WebViewBuilder::new(&servo, context.clone())
         .url(aether_core::start_page())
+        .clipboard_delegate(guard.clone())
         .delegate(guard.clone())
         .build();
+    let clipboard: Rc<dyn servo::ClipboardDelegate> = guard.clone();
+    assert!(Rc::ptr_eq(&view.clipboard_delegate(), &clipboard));
     let wait = |condition: &dyn Fn() -> bool| {
         let start = Instant::now();
         while !condition() {
@@ -120,6 +138,35 @@ fn main() {
             && view.load_status() == embedder_traits::LoadStatus::Complete
     });
     assert!(guard.blocked.borrow().is_empty());
+    if live {
+        if let Err(error) = live_worker::serve(&servo, &view, &dirty) {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "{error}");
+        }
+        return;
+    }
+    if mode.as_deref() == Some("--preview") {
+        use std::cell::RefCell;
+        use std::io::Write;
+
+        // A completed load can still have a blank first compositor frame.
+        // Wait for Servo to finish rendering before sending any bytes.
+        let result = Rc::new(RefCell::new(None));
+        let target = result.clone();
+        view.take_screenshot(None, move |frame| {
+            *target.borrow_mut() = Some(frame);
+        });
+        wait(&|| {
+            view.paint();
+            result.borrow().is_some()
+        });
+        let image = result.borrow_mut().take().unwrap().expect("software frame");
+        assert_eq!(image.dimensions(), (480, 320));
+        let mut output = std::io::stdout().lock();
+        output.write_all(b"AETHER1\n").unwrap();
+        output.write_all(image.as_raw()).unwrap();
+        output.flush().unwrap();
+        return;
+    }
     println!("Bundled page loaded");
     view.evaluate_javascript("window.open('about:blank');", |_| {});
     wait(&|| guard.popups.get() > 0);
@@ -140,6 +187,7 @@ fn main() {
         guard.blocked.borrow_mut().clear();
         let _attempt = WebViewBuilder::new(&servo, context.clone())
             .url(target)
+            .clipboard_delegate(guard.clone())
             .delegate(guard.clone())
             .build();
         wait(&|| guard.blocked.borrow().contains(&scheme));

@@ -4,13 +4,13 @@
 
 ## What is isolated today
 
-Aether uses a single process and temporary Servo storage. The host owns the window and delegates. A renderer compromise could reach the host's files, network, clipboard and native UI privileges on every desktop. The current policy controls requests exposed by Servo. It cannot contain arbitrary code running in the host process.
+Ordinary Aether startup uses a single process and temporary Servo storage. The host owns the window and delegates. A renderer compromise could reach the host's files, network, clipboard and native UI privileges on every desktop. The current policy controls requests exposed by Servo. It cannot contain arbitrary code running in the host process.
 
 Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0.9.0/components/servo/servo.rs#L1001) with [multiprocess and sandbox off by default](https://github.com/servo/servo/blob/v0.9.0/components/config/opts.rs#L249-L254). The [child launcher](https://github.com/servo/servo/blob/v0.9.0/components/constellation/sandboxing.rs#L145-L245) and [sandbox activation](https://github.com/servo/servo/blob/v0.9.0/components/servo/servo.rs#L1505-L1535) depend on architecture. A compiled feature or a separate PID alone cannot establish isolation.
 
 | Priority | Target | Locked engine capability and evidence |
 | --- | --- | --- |
-| Primary | macOS arm64 | Servo excludes aarch64 from sandbox activation. Native tests pending. Evaluate an OS-managed WebKit host or a separately restricted helper before allowing real sites. |
+| Primary | macOS arm64 | Servo excludes aarch64 from sandbox activation. The separate App Sandbox test helper passed file and loopback checks. The normal desktop renderer remains in process. |
 | Primary | macOS x86-64 | Servo has a macOS sandbox profile. Native launch and enforcement unverified. |
 | Primary | Linux x86-64 | Servo has a Linux sandbox profile. The externally confined worker passed the OS access and policy checks. Servo’s own multiprocess launcher was blocked at IPC creation. |
 | Primary | Linux arm64 | Same architecture exclusion as macOS arm64. Runtime unverified. |
@@ -26,6 +26,7 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 | Resource loads | Cancel other requests in both the global and per-view hooks, including direct loads reaching those hooks. |
 | Popups and privileged UI | Drop new-view requests without a builder. Deny permission prompts, protocol registration and DevTools connections. Never delegate native controls to the page. |
 | Files, downloads and external schemes | No file picker, save handler, shell launch or automatic download. Do not open external handlers. |
+| Clipboard | All offline WebViews override the system clipboard handler. Reads fail and writes and clears are ignored. This does not prove OS-level pasteboard isolation. |
 | Certificates | Keep certificate validation enabled. No override, retry over HTTP, or warning bypass. TLS behavior still needs a live fixture before enabling the network. |
 
 ## Reproduce
@@ -39,9 +40,137 @@ On Linux x86-64 or Intel macOS, run `cargo test --locked -p aether --test isolat
 Run `/usr/bin/python3 scripts/check_boundary.py` on Debian or Ubuntu with Rust on PATH, Bubblewrap and python3-seccomp installed. On macOS use `python3 scripts/check_boundary.py` with Xcode Command Line Tools. The helper finds the locked Cargo test executable, starts a disposable loopback listener and creates a sibling profile file. The same executable must first prove that the file and listener are accessible without restrictions.
 
 - Linux runs the software WebView in Bubblewrap with private mounts, PID, user, IPC and UTS namespaces, a temporary home, no inherited display connections and a seccomp filter denying socket creation and connections. The host checks independently for a second connection and changes to the file. This test requires unprivileged user namespaces. Leave host protections enabled if the runner cannot provide them.
-- macOS signs only a temporary copy with the App Sandbox entitlement and no file or network exceptions. The same control and denial checks must pass on real hardware. This path is pending native verification.
+- macOS signs only a temporary copy with the App Sandbox entitlement and no file or network exceptions. On [macOS 15.8.3 arm64, build 24H241](https://github.com/chrispivonka/aether/actions/runs/52553434577/job/162601483590), the unrestricted control succeeded. The signed helper denied sibling file reads, write opens and loopback TCP, then passed the WebView checks. The parent confirmed the file was unchanged and no second connection arrived. This verifies the test helper only.
 
 The Linux x86-64 worker could neither read nor open the sibling file for writing. Its TCP attempt returned permission denied. The bundled WebView still loaded, blocked a popup, and intercepted the test resources. This experiment restricts the entire test process. The desktop shell still runs its renderer in process. Production needs a separate worker, a narrow validated communication channel and a reviewed filesystem and syscall policy. The test permits system libraries under /usr and does not certify full renderer containment.
+
+On the [Ubuntu 24.04 hosted runner](https://github.com/chrispivonka/aether/actions/runs/52553434577/job/162601483760),
+the unrestricted control passed but Bubblewrap could not set up the UID map.
+This launch failure provides no evidence about restricted rendering on that runner.
+Keep the check enabled and use a host that already supports unprivileged user namespaces.
+
+## Live native preview
+
+Run the boundary check above first. On Linux x86-64 run the following from
+the repository root. On macOS arm64 use `python3` with Xcode Command Line
+Tools. The live path does not need Tk.
+
+```sh
+/usr/bin/python3 scripts/test_live.py
+/usr/bin/python3 scripts/preview.py --live --smoke
+/usr/bin/python3 scripts/preview.py --live
+```
+
+Resize the window vertically until the footer is below the fold. Press Down
+to scroll and use the mouse wheel to return. Escape closes the window.
+The smoke test requires successful presentation at two different viewport
+sizes. The separate worker test checks resize, idle replies, input and EOF.
+
+After `cargo build --locked -p aether`, run `python3 scripts/test_live_host.py`
+on a graphical macOS or Linux desktop. For a headless Linux host install
+Xvfb, xauth and libxkbcommon-x11-0, then use
+`xvfb-run -a /usr/bin/python3 scripts/test_live_host.py`. The test launches
+the native window against a synthetic worker and requires a resize plus
+clean rejection of a truncated frame, an unknown reply and an idle first
+reply. It provides no OS containment evidence.
+
+The launcher starts a confined Servo test worker and a separate winit host.
+The worker checks file and loopback denials before opening its WebView.
+The launcher verifies the sibling file and listener again after shutdown.
+Only the bundled document is available. The host controls the title, window
+lifecycle, scale and viewport. It retains at most 16 pending input actions,
+coalesces pointer movement and drops queued input on focus loss or resize.
+Only unmodified Up, Down, Tab, Enter, pointer movement, primary clicks and
+vertical wheel actions are forwarded. There is no text, modifier, clipboard,
+URL, path or shell command in this protocol.
+
+Each nine-byte request contains an action byte followed by big-endian unsigned
+16-bit width, height, x and y. The worker rejects unknown actions, out-of-range
+points and viewports outside 1–1920 by 1–1200. The host permits one outstanding
+request and waits at most 25 seconds for its response. The reply is either
+`I` for idle or `F` followed by exactly width × height × 4 RGBA bytes. Frame
+dimensions come from the host. A background thread handles pipe I/O so the
+window can close during a stalled capture. Idle polling waits 32 ms after a
+reply. This is a software preview, not a frame rate guarantee.
+
+On Debian 13 x86-64, an Xvfb run resized the live window to 480 × 200.
+Down changed 78,040 pixels. Scrolling back restored the original image
+exactly. Escape closed the host and the worker exited cleanly. This test
+does not establish containment of arbitrary native UI calls on macOS or
+Windows. Remote browsing remains disabled.
+
+## Single-frame native Aether preview
+
+Run `cargo build --locked -p aether` and the boundary check first. On Linux
+x86-64 use `/usr/bin/python3 scripts/preview.py --native`. On Apple silicon use
+`python3 scripts/preview.py --native`. This mode does not require Tk. Append
+`--smoke` to exit on the first successful presentation. The commands below
+without `--native` still exercise the original Tk preview.
+
+After the confined worker exits and the fixture checks pass, the launcher
+pipes one 480 × 320 RGB frame into the Aether executable. The `--offline-frame`
+entry point checks the exact fixed header, length, EOF and nonuniform pixels
+before opening a winit window. It starts no Servo instance. It uses softbuffer
+to redraw the same pixels, preserving aspect ratio on resize. Window title,
+close and resize remain under host control. There is no return channel, input
+forwarding, clipboard protocol, URL handling or retry with the ordinary renderer.
+
+The pixel input alone cannot prove who produced the frame. Only a run through
+the launcher exercises confinement. The smoke marker confirms presentation,
+not visual correctness. The normal startup path still runs Servo in process.
+
+### Linux worker capture
+
+![Bundled Aether page rendered by the Linux worker](linux-worker.png)
+
+On Debian 13 x86-64 with Servo 0.9.0, the first compositor notification
+produced a uniform frame in five consecutive runs. The worker now requests
+a viewport screenshot and continues painting until Servo reports completion.
+Five consecutive restricted captures then passed the file, loopback and
+frame checks. The image above is the decoded worker output, before native
+presentation. It contains only the bundled document.
+
+## Tk preview and worker checks
+
+On macOS arm64 use a Tk-enabled Python with Xcode Command Line Tools.
+The launcher signs a fresh copy of the helper with only the App Sandbox
+entitlement and verifies its signature before capturing the frame.
+
+```sh
+brew install python-tk@3.14
+python="$(brew --prefix python@3.14)/bin/python3.14"
+"$python" scripts/test_preview.py
+"$python" scripts/check_boundary.py
+"$python" scripts/preview.py --smoke
+```
+
+Omit `--smoke` for the interactive window.
+
+On a Linux x86-64 desktop with the boundary test prerequisites and Debian/Ubuntu
+package `python3-tk`, run these commands from the repository root.
+
+```sh
+/usr/bin/python3 scripts/test_preview.py
+xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
+/usr/bin/python3 scripts/check_boundary.py
+/usr/bin/python3 scripts/preview.py
+```
+
+The window test uses synthetic pixels and requires Xvfb and xauth. It does not test confinement.
+The Linux preview uses the same Bubblewrap and seccomp launcher as the restricted
+test. It never runs the unrestricted control or retries without confinement.
+On both platforms, the preview worker must first fail to read or open a sibling fixture for writing and fail to connect to a loopback listener. The parent rejects the frame if the fixture changes or a connection arrives. Run the separate boundary test for the unrestricted positive control. The worker loads only the bundled page in a disposable profile. Once the viewport screenshot is ready it writes `AETHER1\n` followed by exactly 480 × 320
+RGBA pixels. The host rejects malformed, oversized, truncated, uniform or late
+frames and unsuccessful exits. It discards alpha and supplies its own fixed
+image header. The worker cannot request UI actions through this pipe.
+
+The Python host creates a separate, static Tk window only after the worker exits.
+It owns the title and close button. There is no input forwarding or clipboard
+protocol. This experiment does not integrate the worker into the normal winit
+window or establish that the pixels are trustworthy. Keep remote browsing off.
+Use `xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke` to check the frame
+and window mapping on a headless Linux desktop. Inspect the page visually on
+a real display to verify orientation and content.
 
 ## Evidence still required before remote content
 
