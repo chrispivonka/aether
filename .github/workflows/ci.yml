@@ -118,6 +118,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/test_lifecycle.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
             throw "Aether process survived shutdown"
           }

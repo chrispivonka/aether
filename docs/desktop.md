@@ -56,5 +56,7 @@ After building, run `python3 scripts/test_lifecycle.py` in a graphical session.
 The test requires three separate launches of the bundled page. Each must present
 a frame, resize to a different width, receive a new Servo frame and repaint.
 On macOS it also observes native minimize and restore before the last repaint.
+On Windows use `python scripts/test_lifecycle.py` after staging the ANGLE DLLs.
+The Windows check observes maximize and restore instead of minimize and restore.
 Each launch has a 60-second limit. These checks leave mixed-density displays,
 visual correctness and user-driven shortcuts for the manual steps above.

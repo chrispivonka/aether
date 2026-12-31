@@ -44,6 +44,9 @@ impl AppState {
                 if cfg!(target_os = "macos") {
                     *probe = Probe::WaitingForChange;
                     window.set_minimized(true);
+                } else if cfg!(windows) {
+                    *probe = Probe::WaitingForChange;
+                    window.set_maximized(true);
                 } else {
                     *probe = Probe::Repaint;
                     window.request_redraw();
@@ -61,21 +64,33 @@ impl AppState {
     pub fn check_transition(&mut self, event_loop: &ActiveEventLoop) {
         let Some(probe) = &mut self.probe else { return };
         let window = &self.display.window;
+        if !matches!(probe, Probe::WaitingForChange | Probe::Restoring) {
+            return;
+        }
+        let changed = if cfg!(windows) {
+            Some(window.is_maximized())
+        } else {
+            window.is_minimized()
+        };
         match *probe {
-            Probe::WaitingForChange if window.is_minimized() == Some(true) => {
-                println!("Observed minimized window");
+            Probe::WaitingForChange if changed == Some(true) => {
                 *probe = Probe::Restoring;
-                window.set_minimized(false);
+                if cfg!(windows) {
+                    println!("Observed maximized window");
+                    window.set_maximized(false);
+                } else {
+                    println!("Observed minimized window");
+                    window.set_minimized(false);
+                }
             }
-            Probe::Restoring if window.is_minimized() == Some(false) => {
+            Probe::Restoring if changed == Some(false) => {
                 println!("Observed restored window");
                 *probe = Probe::Repaint;
                 event_loop.set_control_flow(ControlFlow::Wait);
                 self.resize(window.inner_size());
                 return;
             }
-            Probe::WaitingForChange | Probe::Restoring => {}
-            _ => return,
+            _ => {}
         }
         event_loop.set_control_flow(ControlFlow::WaitUntil(
             Instant::now() + Duration::from_millis(50),
