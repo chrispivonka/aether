@@ -17,6 +17,9 @@ tracing = "0.1"
 webrender_api = "0.70"
 winit = "0.30.13"
 
+[target.'cfg(windows)'.dependencies]
+servo = { version = "=0.9.0", features = ["no-wgl"] }
+
 [[test]]
 name = "isolation"
 harness = false

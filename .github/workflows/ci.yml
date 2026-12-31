@@ -13,11 +13,23 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/verify.sh core
+  intel-build:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          test "$(uname -m)" = x86_64
+          brew install nasm
+          rustc -Vv
+          cargo build --locked -p aether
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
+        os: [macos-15, ubuntu-24.04, ubuntu-22.04, windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -43,7 +55,16 @@ jobs:
         run: |
           /usr/bin/python3 scripts/test_preview.py
           xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
+      # Both Ubuntu jobs are required. Keep the hosted 24.04 namespace policy intact.
+      - name: Build and test the Ubuntu 24.04 host
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cargo clippy --locked --no-deps -p aether --all-targets -- -D warnings
+          cargo build --locked -p aether
+          cargo test --locked -p aether --test startup
+          cargo test --locked -p aether --test isolation
       - name: Build and test desktop
+        if: matrix.os != 'ubuntu-24.04'
         shell: bash
         run: bash scripts/verify.sh desktop
       - name: Locate the native desktop binary
@@ -72,6 +93,7 @@ jobs:
         run: |
           sw_vers
           uname -m
+          swift -e 'import Metal; print("Metal GPU", MTLCreateSystemDefaultDevice()?.name ?? "unavailable")'
           python3 scripts/smoke.py
       - name: Check signed macOS preview
         if: runner.os == 'macOS' && runner.arch == 'ARM64' && !cancelled() && steps.native-host.outputs.ready == 'true'
@@ -87,23 +109,25 @@ jobs:
         run: |
           python3 scripts/test_live.py
           python3 scripts/preview.py --live --smoke
-      - name: Check Windows startup and shutdown
+      - name: Check Windows startup and shutdown with ANGLE
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          python scripts/build_windows.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-Process -Name aether -ErrorAction SilentlyContinue) {
             throw "Aether process survived shutdown"
           }
       - name: Check X11 startup with software rendering
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
         timeout-minutes: 2
         run: |
           unset WAYLAND_DISPLAY WAYLAND_SOCKET
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/smoke.py
       - name: Check confined offline preview
-        if: runner.os == 'Linux' && runner.arch == 'X64'
+        if: matrix.os == 'ubuntu-22.04'
         timeout-minutes: 4
         run: |
           xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke

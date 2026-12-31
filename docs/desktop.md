@@ -13,9 +13,9 @@ Install Xcode Command Line Tools, Rust via rustup, then `brew install cmake nasm
 
 ## Windows · [#3](https://github.com/chrispivonka/aether/issues/3)
 
-On a clean Windows 11 x64 machine, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK. Install LLVM, CMake, Git, NASM, Python 3 and rustup using the x64 MSVC toolchain. Use Developer PowerShell and confirm `Get-Command cl, clang, cmake, nasm, cargo, python` succeeds. Set LIBCLANG_PATH to the LLVM bin directory if bindgen cannot locate libclang.dll.
+On a clean Windows 11 x64 machine, install Visual Studio 2022 Build Tools with Desktop development with C++ and the Windows SDK. Install LLVM 20, CMake, Git, NASM, Python 3 and rustup using the x64 MSVC toolchain. Use Developer PowerShell and confirm `Get-Command cl, clang, cmake, nasm, cargo, python` succeeds. Set LIBCLANG_PATH to the LLVM bin directory if bindgen cannot locate libclang.dll.
 
-1. Build with the locked command above. Record `rustc -Vv` and `dumpbin /dependents target\debug\aether.exe`. Distinguish development tools from runtime DLLs when testing on another machine.
+1. Build with `python scripts/build_windows.py`. This uses the locked Windows build and stages `libEGL.dll` and `libGLESv2.dll` beside the executable. Record `rustc -Vv` and `dumpbin /dependents target\debug\aether.exe`. Distinguish development tools from runtime DLLs when testing on another machine.
 2. Run `python scripts/smoke.py`. Then start the browser normally and move between displays configured at 100% and 150%. Check the title and sphere after maximize and restore.
 3. With no other Aether instances running, use Alt+F4. Check Task Manager for leftover processes and repeat three times. Report any missing DLLs or graphics errors with the Windows build and GPU.
 
@@ -29,3 +29,23 @@ Start with Ubuntu 24.04 and rustup. Install the packages listed in the Linux ins
 | X11 or XWayland | `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET python3 scripts/smoke.py` |
 
 The session must have a working display for the chosen protocol. To check manually, replace `python3 scripts/smoke.py` with `target/debug/aether`. Test at 100% and 150% scale, drag to resize, minimize and restore, and close with the window manager. Record the desktop environment and whether X11 used XWayland. A virtual display cannot establish physical monitor behavior.
+
+## Hosted verification
+
+Both Ubuntu jobs are required. Ubuntu 24.04 exercises the ordinary desktop,
+offline WebView, synthetic host protocol, X11 and Wayland. The Ubuntu 22.04
+job additionally runs the full boundary and confined preview suite because
+the hosted 24.04 runner denies Bubblewrap UID mapping. A failure on the
+sandbox runner fails CI. Local `scripts/verify.sh desktop` continues to
+require containment on Linux. No job changes the host namespace policy.
+
+The Windows job uses Visual Studio 2022 with LLVM 20. The hosted Visual
+Studio 2026 headers require Clang 22 or later for mozangle bindings.
+Windows builds select Servo's no-wgl feature for Direct3D through ANGLE.
+The staging script uses only mozangle outputs from the locked Cargo build.
+Keep both DLLs alongside the binary when testing on another machine.
+Repeat the Windows 11 checks above on native graphics hardware.
+
+The Apple silicon job logs only the default Metal GPU name or its absence. The
+Intel job builds the locked binary on x86-64. Passing that job establishes
+compile support only. Mixed display behavior still requires hardware checks.
