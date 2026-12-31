@@ -29,3 +29,20 @@ Start with Ubuntu 24.04 and rustup. Install the packages listed in the Linux ins
 | X11 or XWayland | `env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET python3 scripts/smoke.py` |
 
 The session must have a working display for the chosen protocol. To check manually, replace `python3 scripts/smoke.py` with `target/debug/aether`. Test at 100% and 150% scale, drag to resize, minimize and restore, and close with the window manager. Record the desktop environment and whether X11 used XWayland. A virtual display cannot establish physical monitor behavior.
+
+## Hosted verification
+
+Both Ubuntu jobs are required. Ubuntu 24.04 exercises the ordinary desktop,
+offline WebView, synthetic host protocol, X11 and Wayland. The Ubuntu 22.04
+job additionally runs the full boundary and confined preview suite because
+the hosted 24.04 runner denies Bubblewrap UID mapping. A failure on the
+sandbox runner fails CI. Local `scripts/verify.sh desktop` continues to
+require containment on Linux. No job changes the host namespace policy.
+
+Windows CI installs MSYS2 UCRT64 Mesa for the startup test and removes the
+app-local OpenGL DLL afterwards. An llvmpipe result covers software rendering
+only. Repeat the Windows 11 checks above on native graphics hardware.
+
+The Apple silicon job logs only the GPU model from the display report. The
+Intel job builds the locked binary on x86-64. Passing that job establishes
+compile support only. Mixed display behavior still requires hardware checks.

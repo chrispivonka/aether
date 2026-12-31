@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
+        os: [macos-15, ubuntu-24.04, ubuntu-22.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -55,7 +55,16 @@ jobs:
         run: |
           /usr/bin/python3 scripts/test_preview.py
           xvfb-run -a /usr/bin/python3 scripts/test_preview.py --window
+      # Both Ubuntu jobs are required. Keep the hosted 24.04 namespace policy intact.
+      - name: Build and test the Ubuntu 24.04 host
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cargo clippy --locked --no-deps -p aether --all-targets -- -D warnings
+          cargo build --locked -p aether
+          cargo test --locked -p aether --test startup
+          cargo test --locked -p aether --test isolation
       - name: Build and test desktop
+        if: matrix.os != 'ubuntu-24.04'
         shell: bash
         run: bash scripts/verify.sh desktop
       - name: Locate the native desktop binary
@@ -134,13 +143,13 @@ jobs:
             throw "Aether process survived shutdown"
           }
       - name: Check X11 startup with software rendering
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !cancelled() && steps.native-host.outputs.ready == 'true'
         timeout-minutes: 2
         run: |
           unset WAYLAND_DISPLAY WAYLAND_SOCKET
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/smoke.py
       - name: Check confined offline preview
-        if: runner.os == 'Linux' && runner.arch == 'X64'
+        if: matrix.os == 'ubuntu-22.04'
         timeout-minutes: 4
         run: |
           xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke
