@@ -44,21 +44,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     let mut app = App::new(&event_loop);
     event_loop.run_app(&mut app)?;
-    match app {
-        App::Failed(reason) => return Err(reason.into()),
-        App::Running(state) if state.probe.is_some() => {
-            if !matches!(state.probe, Some(lifecycle::Probe::Done)) {
-                return Err("Window closed before lifecycle verification finished".into());
-            }
-            let delegate = state.delegate.clone();
-            let display = Rc::downgrade(&state.display);
-            drop(state);
-            if delegate.upgrade().is_some() || display.upgrade().is_some() {
-                return Err("Desktop delegate or display survived teardown".into());
-            }
-            println!("AETHER_LIFECYCLE_OK");
-        }
-        _ => {}
+    app.close();
+    if let App::Failed(reason) = app {
+        return Err(reason.into());
     }
     Ok(())
 }
@@ -84,10 +72,34 @@ struct Display {
 enum App {
     Initial(Waker),
     Running(Box<AppState>),
+    Closed,
     Failed(String),
 }
 
 impl App {
+    // No more callbacks may paint or spin Servo once the last view closes.
+    fn close(&mut self) {
+        if !matches!(self, Self::Running(_)) {
+            return;
+        }
+        if let Self::Running(state) = std::mem::replace(self, Self::Closed)
+            && let Some(probe) = &state.probe
+        {
+            if !matches!(probe, lifecycle::Probe::Done) {
+                *self = Self::Failed("Window closed before lifecycle verification finished".into());
+                return;
+            }
+            let delegate = state.delegate.clone();
+            let display = Rc::downgrade(&state.display);
+            drop(state);
+            if delegate.upgrade().is_some() || display.upgrade().is_some() {
+                *self = Self::Failed("Desktop delegate or display survived teardown".into());
+                return;
+            }
+            println!("AETHER_LIFECYCLE_OK");
+        }
+    }
+
     fn new(event_loop: &EventLoop<WakerEvent>) -> Self {
         Self::Initial(Waker::new(event_loop))
     }
@@ -159,6 +171,11 @@ impl AppState {
         })
     }
 
+    fn change_scale(&mut self, scale: f64) {
+        self.view.set_hidpi_scale_factor(Scale::new(scale as f32));
+        self.resize(self.display.window.inner_size());
+    }
+
     fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
         self.drawable = size.width > 0 && size.height > 0;
         if self.drawable {
@@ -181,8 +198,12 @@ impl ApplicationHandler<WakerEvent> for App {
                 };
             }
             Self::Running(state) => state.resize(state.display.window.inner_size()),
-            Self::Failed(_) => event_loop.exit(),
+            Self::Failed(_) | Self::Closed => event_loop.exit(),
         }
+    }
+
+    fn exiting(&mut self, _: &winit::event_loop::ActiveEventLoop) {
+        self.close();
     }
 
     fn user_event(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop, _event: WakerEvent) {
@@ -249,10 +270,7 @@ impl ApplicationHandler<WakerEvent> for App {
             }
             WindowEvent::Resized(size) => state.resize(size),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                state
-                    .view
-                    .set_hidpi_scale_factor(Scale::new(scale_factor as f32));
-                state.resize(state.display.window.inner_size());
+                state.change_scale(scale_factor);
             }
             WindowEvent::Occluded(false) => state.resize(state.display.window.inner_size()),
             _ => (),
@@ -280,5 +298,20 @@ impl embedder_traits::EventLoopWaker for Waker {
         if let Err(error) = self.0.send_event(WakerEvent) {
             warn!(?error, "Failed to wake event loop");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::App;
+
+    #[test]
+    fn closing_without_views_is_idempotent_and_preserves_errors() {
+        let mut closed = App::Closed;
+        closed.close();
+        assert!(matches!(closed, App::Closed));
+        let mut failed = App::Failed("startup".into());
+        failed.close();
+        assert!(matches!(failed, App::Failed(reason) if reason == "startup"));
     }
 }

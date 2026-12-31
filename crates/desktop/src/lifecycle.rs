@@ -19,7 +19,29 @@ pub enum Probe {
 }
 
 impl AppState {
+    // Feed synthetic geometry through the same handlers as OS events. Do this
+    // before requesting a real resize, so completion still requires a new frame.
+    fn check_geometry(&mut self) {
+        let original = self.view.size();
+        for empty in [PhysicalSize::new(0, 480), PhysicalSize::new(640, 0)] {
+            self.resize(empty);
+            assert!(!self.drawable);
+            assert_eq!(self.view.size(), original);
+        }
+        let scale = self.display.window.scale_factor();
+        let alternate = if scale < 1.5 { 1.5 } else { 1.0 };
+        self.change_scale(alternate);
+        assert_eq!(self.view.hidpi_scale_factor().get(), alternate as f32);
+        self.change_scale(scale);
+        assert_eq!(self.view.hidpi_scale_factor().get(), scale as f32);
+        assert!(self.drawable);
+        println!("Synthetic zero-size and scale round trip passed");
+    }
+
     pub fn presented(&mut self, event_loop: &ActiveEventLoop) {
+        if matches!(self.probe, Some(Probe::Initial)) {
+            self.check_geometry();
+        }
         let Some(probe) = &mut self.probe else { return };
         let window = &self.display.window;
         let size = window.inner_size();

@@ -72,3 +72,10 @@ fails the test. Linux logs process CPU ticks (user plus system) and elapsed
 milliseconds. Divide the tick delta by ticks per second and elapsed seconds
 to estimate utilization of one core. This short sample includes settling work,
 has no performance threshold and is separate from ordinary startup.
+
+Before the native resize, the test sends zero-width and zero-height sizes to
+the host and confirms the last valid Servo surface stays intact. It applies
+a synthetic scale change, reads Servo's scale and restores the native value.
+This exercises handler behavior independently of OS display negotiation.
+The last view transitions to a closed state before its resources are dropped.
+Repeated shutdown and late callbacks must leave that state closed.
