@@ -13,6 +13,8 @@ pub fn options() -> servo::Opts {
 
 pub struct Offline {
     redraw: Box<dyn Fn(bool)>,
+    pub ime: Option<Box<dyn Fn(bool)>>,
+    active_ime: std::cell::Cell<Option<servo::EmbedderControlId>>,
     #[cfg(test)]
     pub blocked: std::cell::RefCell<Vec<String>>,
     #[cfg(test)]
@@ -25,6 +27,8 @@ impl Offline {
     pub fn new(redraw: impl Fn(bool) + 'static) -> Self {
         Self {
             redraw: Box::new(redraw),
+            ime: None,
+            active_ime: Default::default(),
             #[cfg(test)]
             blocked: Default::default(),
             #[cfg(test)]
@@ -58,6 +62,22 @@ impl ServoDelegate for Offline {
 }
 
 impl WebViewDelegate for Offline {
+    fn show_embedder_control(&self, _: WebView, control: servo::EmbedderControl) {
+        if let (Some(toggle), servo::EmbedderControl::InputMethod(method)) = (&self.ime, control) {
+            self.active_ime.set(Some(method.id()));
+            toggle(true);
+        }
+    }
+
+    fn hide_embedder_control(&self, _: WebView, id: servo::EmbedderControlId) {
+        if let Some(toggle) = &self.ime
+            && self.active_ime.get() == Some(id)
+        {
+            self.active_ime.set(None);
+            toggle(false);
+        }
+    }
+
     fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
         self.filter(load);
     }

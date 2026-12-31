@@ -1,6 +1,8 @@
 """Verify OS containment of the offline Servo test process. No production switches."""
 
+import argparse
 import errno
+import os
 import json
 import platform
 import plistlib
@@ -37,7 +39,7 @@ def run(command, markers, **kwargs):
         raise RuntimeError(f"Missing verification results: {sorted(missing)}")
 
 
-def linux(worker, args, *, capture=None):
+def linux(worker, args, *, capture=None, x11=False):
     import seccomp
 
     # No network or display connections. Leave anonymous socket pairs available
@@ -66,7 +68,10 @@ def linux(worker, args, *, capture=None):
         cmd.extend(["--ro-bind", certs, certs, "--", "/worker", *args])
         if capture is not None:
             return capture(cmd, pass_fds=(fd,))
-        run(cmd, ["BOUNDARY_OK", "WEBVIEW_OK"], pass_fds=(fd,))
+        markers = ["BOUNDARY_OK", "WEBVIEW_OK"]
+        if x11:
+            markers.append("X11_SOCKET_DENIED")
+        run(cmd, markers, pass_fds=(fd,))
 
 
 def macos(worker, args, root, *, capture=None):
@@ -88,7 +93,7 @@ def macos(worker, args, root, *, capture=None):
     run([binary, *args], ["BOUNDARY_OK", "WEBVIEW_OK"])
 
 
-def verify(worker, *, capture=None, live=False):
+def verify(worker, *, capture=None, live=False, x11=False):
     if live and capture is None:
         raise ValueError("Live mode requires a host")
     print(f"Isolation check on {platform.system()} {platform.machine()}", flush=True)
@@ -101,15 +106,23 @@ def verify(worker, *, capture=None, live=False):
         listener.listen(2)
         listener.settimeout(2)
         fixture = [str(canary), str(listener.getsockname()[1])]
+        if x11:
+            display = os.environ.get("DISPLAY", "")
+            number = display.removeprefix(":")
+            if (sys.platform != "linux" or capture is not None or not display.startswith(":")
+                    or not number.isascii() or not number.isdecimal()):
+                raise ValueError("Expected a disposable local Xvfb display such as :99")
+            fixture.append(f"/tmp/.X11-unix/X{number}")
         if capture is None:
-            run([worker, "--control", *fixture], ["CONTROL_OK"])
+            markers = ["CONTROL_OK", "X11_SOCKET_REACHABLE"] if x11 else ["CONTROL_OK"]
+            run([worker, "--control", *fixture], markers)
             connection, _ = listener.accept()
             connection.close()
 
         mode = "--restricted" if capture is None else "--preview"
         args = ["--live" if live else mode, *fixture]
         if sys.platform == "linux":
-            result = linux(worker, args, capture=capture)
+            result = linux(worker, args, capture=capture, x11=x11)
         elif sys.platform == "darwin":
             result = macos(worker, args, root, capture=capture)
         else:
@@ -129,4 +142,7 @@ def verify(worker, *, capture=None, live=False):
 
 
 if __name__ == "__main__":
-    verify(build_worker())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--x11", action="store_true", help="Check a disposable Xvfb socket")
+    options = parser.parse_args()
+    verify(build_worker(), x11=options.x11)

@@ -79,3 +79,23 @@ a synthetic scale change, reads Servo's scale and restores the native value.
 This exercises handler behavior independently of OS display negotiation.
 The last view transitions to a closed state before its resources are dropped.
 Repeated shutdown and late callbacks must leave that state closed.
+
+## Ordinary desktop input
+
+Run `cargo test --locked -p aether --bin aether` to exercise an offline
+software WebView. On Windows stage ANGLE first and include target/debug on
+PATH. The test replaces the bundled page body in memory, selects a range in
+a field, sends Japanese preedit and commit events, and verifies both a wheel
+event at the pointer and movement of the scrolling viewport.
+
+The ordinary window sends physical pointer coordinates to Servo. A wheel line
+is 76 logical pixels converted once at the current scale. Trackpad pixels
+keep their original precision. The native input method is enabled only for
+Servo's input method control. The confined preview keeps its existing limited
+input protocol. No text is added to the worker messages.
+
+For a native check, use a disposable local form fixture and compare 100% and
+150% display scale. Try a drag selection, Shift+Arrow, Japanese composition,
+focus loss during preedit, and horizontal trackpad scrolling. Record behavior
+without collecting keystrokes or personal text. Synthetic events cannot
+verify OS candidate windows or physical device behavior.

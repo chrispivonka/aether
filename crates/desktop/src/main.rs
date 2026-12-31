@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod frame;
+mod input;
 mod lifecycle;
 mod live;
 mod offline;
@@ -19,13 +20,11 @@ use std::rc::Rc;
 use embedder_traits::LoadStatus;
 use euclid::Scale;
 use servo::{
-    InputEvent, Modifiers, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder,
-    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WindowRenderingContext,
 };
 use tracing::warn;
-use webrender_api::units::DevicePoint;
 use winit::application::ApplicationHandler;
-use winit::event::{MouseScrollDelta, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::EventLoop;
 use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::Window;
@@ -58,6 +57,7 @@ struct AppState {
     rendering_context: Rc<WindowRenderingContext>,
     display: Rc<Display>,
     delegate: std::rc::Weak<offline::Offline>,
+    input: input::Input,
     smoke: bool,
     probe: Option<lifecycle::Probe>,
     drawable: bool,
@@ -140,7 +140,7 @@ impl AppState {
             frame_ready: Cell::new(false),
         });
         let target = Rc::downgrade(&display);
-        let policy = Rc::new(offline::Offline::new(move |frame| {
+        let mut policy = offline::Offline::new(move |frame| {
             let Some(target) = target.upgrade() else {
                 return;
             };
@@ -148,7 +148,14 @@ impl AppState {
                 target.frame_ready.set(true);
             }
             target.window.request_redraw();
+        });
+        let ime_target = Rc::downgrade(&display);
+        policy.ime = Some(Box::new(move |enabled| {
+            if let Some(target) = ime_target.upgrade() {
+                target.window.set_ime_allowed(enabled);
+            }
         }));
+        let policy = Rc::new(policy);
         let delegate = Rc::downgrade(&policy);
         servo.set_delegate(policy.clone());
         let view = WebViewBuilder::new(&servo, rendering_context.clone())
@@ -157,7 +164,9 @@ impl AppState {
             .clipboard_delegate(policy.clone())
             .delegate(policy)
             .build();
+        view.set_focused(display.window.has_focus());
         Ok(Self {
+            input: input::Input::default(),
             view,
             servo,
             rendering_context,
@@ -245,35 +254,12 @@ impl ApplicationHandler<WakerEvent> for App {
                     }
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let webview = &state.view;
-                let (delta_x, delta_y, mode) = match delta {
-                    MouseScrollDelta::LineDelta(dx, dy) => {
-                        ((dx * 76.0) as f64, (dy * 76.0) as f64, WheelMode::DeltaLine)
-                    }
-                    MouseScrollDelta::PixelDelta(delta) => {
-                        (delta.x, delta.y, WheelMode::DeltaPixel)
-                    }
-                };
-
-                webview.notify_input_event(InputEvent::Wheel(WheelEvent::new(
-                    WheelDelta {
-                        x: delta_x,
-                        y: delta_y,
-                        z: 0.0,
-                        mode,
-                    },
-                    DevicePoint::default().into(),
-                    Modifiers::default(),
-                )));
-                state.servo.spin_event_loop();
-            }
             WindowEvent::Resized(size) => state.resize(size),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 state.change_scale(scale_factor);
             }
             WindowEvent::Occluded(false) => state.resize(state.display.window.inner_size()),
-            _ => (),
+            event => state.input.handle(&state.view, event),
         }
     }
 }
