@@ -13,7 +13,7 @@ Install Xcode Command Line Tools, Rust via rustup, then `brew install cmake nasm
 
 ## Windows · [#3](https://github.com/chrispivonka/aether/issues/3)
 
-On a clean Windows 11 x64 machine, install Visual Studio Build Tools with Desktop development with C++ and the Windows SDK. Install LLVM, CMake, Git, NASM, Python 3 and rustup using the x64 MSVC toolchain. Use Developer PowerShell and confirm `Get-Command cl, clang, cmake, nasm, cargo, python` succeeds. Set LIBCLANG_PATH to the LLVM bin directory if bindgen cannot locate libclang.dll.
+On a clean Windows 11 x64 machine, install Visual Studio 2022 Build Tools with Desktop development with C++ and the Windows SDK. Install LLVM 20, CMake, Git, NASM, Python 3 and rustup using the x64 MSVC toolchain. Use Developer PowerShell and confirm `Get-Command cl, clang, cmake, nasm, cargo, python` succeeds. Set LIBCLANG_PATH to the LLVM bin directory if bindgen cannot locate libclang.dll.
 
 1. Build with `python scripts/build_windows.py`. This uses the locked Windows build and stages `libEGL.dll` and `libGLESv2.dll` beside the executable. Record `rustc -Vv` and `dumpbin /dependents target\debug\aether.exe`. Distinguish development tools from runtime DLLs when testing on another machine.
 2. Run `python scripts/smoke.py`. Then start the browser normally and move between displays configured at 100% and 150%. Check the title and sphere after maximize and restore.
@@ -39,6 +39,8 @@ the hosted 24.04 runner denies Bubblewrap UID mapping. A failure on the
 sandbox runner fails CI. Local `scripts/verify.sh desktop` continues to
 require containment on Linux. No job changes the host namespace policy.
 
+The Windows job uses Visual Studio 2022 with LLVM 20. The hosted Visual
+Studio 2026 headers require Clang 22 or later for mozangle bindings.
 Windows builds select Servo's no-wgl feature for Direct3D through ANGLE.
 The staging script uses only mozangle outputs from the locked Cargo build.
 Keep both DLLs alongside the binary when testing on another machine.
