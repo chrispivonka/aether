@@ -116,6 +116,9 @@ jobs:
         run: |
           python scripts/build_windows.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$PWD\target\debug;$env:PATH"
+          cargo test --locked -p aether --test isolation
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/test_lifecycle.py
@@ -134,6 +137,7 @@ jobs:
         if: matrix.os == 'ubuntu-22.04'
         timeout-minutes: 4
         run: |
+          xvfb-run -a /usr/bin/python3 scripts/check_boundary.py --x11
           xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke
           xvfb-run -a /usr/bin/python3 scripts/preview.py --native --smoke
           /usr/bin/python3 scripts/test_live.py

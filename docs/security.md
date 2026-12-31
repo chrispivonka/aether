@@ -177,3 +177,15 @@ a real display to verify orientation and content.
 1. Record the OS, architecture, engine version and actual parent and child process privileges. Verify that the renderer cannot access another disposable profile's file or initiate a direct loopback connection outside the broker. Confirm native permissions and clipboard access remain under host control.
 2. Test redirects, subframes, protocol handoff, downloads and certificate failures with a controlled local server. Observe server requests independently of the delegate counters.
 3. Verify that missing isolation or a failed child launch prevents browsing. Document the alternative isolation design where the locked engine cannot provide one. Never silently switch to an unsandboxed renderer.
+
+### Disposable display transport check
+
+On the Linux sandbox runner, `xvfb-run -a /usr/bin/python3 scripts/check_boundary.py --x11`
+passes the temporary X server's Unix socket path to both processes. The control
+must connect and the restricted worker must receive a permission denial.
+Neither process authenticates or sends X11 commands. This checks the local
+display transport used for X selections without reading a clipboard. It does
+not verify every native UI channel or cover macOS pasteboard or Windows UI.
+The Windows job also runs the bundled WebView policy tests with the staged
+ANGLE libraries. Those tests exercise application policy only. They confer no
+OS containment and do not permit remote browsing.

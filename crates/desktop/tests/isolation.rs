@@ -63,6 +63,23 @@ fn main() {
             let restricted = mode.as_deref() != Some("--control");
             let path = args.next().expect("fixture path");
             let port = args.next().expect("fixture port").parse().unwrap();
+            #[cfg(target_os = "linux")]
+            if let Some(socket) = args.next() {
+                // Connect only. Never authenticate, read clipboard data or send UI events.
+                let result = std::os::unix::net::UnixStream::connect(socket);
+                if restricted {
+                    let error = result.unwrap_err();
+                    assert_eq!(
+                        error.kind(),
+                        std::io::ErrorKind::PermissionDenied,
+                        "{error}"
+                    );
+                    println!("X11_SOCKET_DENIED");
+                } else {
+                    drop(result.expect("control must reach the disposable X server"));
+                    println!("X11_SOCKET_REACHABLE");
+                }
+            }
             check_boundary(restricted, &path, port);
             if !restricted {
                 return;
