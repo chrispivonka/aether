@@ -49,3 +49,33 @@ Repeat the Windows 11 checks above on native graphics hardware.
 The Apple silicon job logs only the default Metal GPU name or its absence. The
 Intel job builds the locked binary on x86-64. Passing that job establishes
 compile support only. Mixed display behavior still requires hardware checks.
+
+## Automated window lifecycle
+
+After building, run `python3 scripts/test_lifecycle.py` in a graphical session.
+The test requires three separate launches of the bundled page. Each must present
+a frame, resize to a different width, receive a new Servo frame and repaint.
+On macOS it also observes native minimize and restore before the last repaint.
+On Windows use `python scripts/test_lifecycle.py` after staging the ANGLE DLLs.
+The Windows check observes maximize and restore instead of minimize and restore.
+Each launch has a 60-second limit. These checks leave mixed-density displays,
+visual correctness and user-driven shortcuts for the manual steps above.
+
+Linux CI runs the resize test on Xvfb with `WINIT_X11_SCALE_FACTOR=1.5`
+and under Weston with a resizable desktop shell. The initial smoke checks
+use the default scale. Record the reported scale for each session. An X11
+override cannot demonstrate fractional scaling on Wayland.
+
+Each cycle holds the repainted page idle for two seconds and checks weak
+references after dropping the desktop state. A retained delegate or display
+fails the test. Linux logs process CPU ticks (user plus system) and elapsed
+milliseconds. Divide the tick delta by ticks per second and elapsed seconds
+to estimate utilization of one core. This short sample includes settling work,
+has no performance threshold and is separate from ordinary startup.
+
+Before the native resize, the test sends zero-width and zero-height sizes to
+the host and confirms the last valid Servo surface stays intact. It applies
+a synthetic scale change, reads Servo's scale and restores the native value.
+This exercises handler behavior independently of OS display negotiation.
+The last view transitions to a closed state before its resources are dropped.
+Repeated shutdown and late callbacks must leave that state closed.

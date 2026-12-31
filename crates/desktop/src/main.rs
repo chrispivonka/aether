@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod frame;
+mod lifecycle;
 mod live;
 mod offline;
 mod preview;
@@ -43,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     let mut app = App::new(&event_loop);
     event_loop.run_app(&mut app)?;
+    app.close();
     if let App::Failed(reason) = app {
         return Err(reason.into());
     }
@@ -55,7 +57,9 @@ struct AppState {
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
     display: Rc<Display>,
+    delegate: std::rc::Weak<offline::Offline>,
     smoke: bool,
+    probe: Option<lifecycle::Probe>,
     drawable: bool,
 }
 
@@ -68,10 +72,34 @@ struct Display {
 enum App {
     Initial(Waker),
     Running(Box<AppState>),
+    Closed,
     Failed(String),
 }
 
 impl App {
+    // No more callbacks may paint or spin Servo once the last view closes.
+    fn close(&mut self) {
+        if !matches!(self, Self::Running(_)) {
+            return;
+        }
+        if let Self::Running(state) = std::mem::replace(self, Self::Closed)
+            && let Some(probe) = &state.probe
+        {
+            if !matches!(probe, lifecycle::Probe::Done) {
+                *self = Self::Failed("Window closed before lifecycle verification finished".into());
+                return;
+            }
+            let delegate = state.delegate.clone();
+            let display = Rc::downgrade(&state.display);
+            drop(state);
+            if delegate.upgrade().is_some() || display.upgrade().is_some() {
+                *self = Self::Failed("Desktop delegate or display survived teardown".into());
+                return;
+            }
+            println!("AETHER_LIFECYCLE_OK");
+        }
+    }
+
     fn new(event_loop: &EventLoop<WakerEvent>) -> Self {
         Self::Initial(Waker::new(event_loop))
     }
@@ -111,13 +139,17 @@ impl AppState {
             window,
             frame_ready: Cell::new(false),
         });
-        let target = display.clone();
+        let target = Rc::downgrade(&display);
         let policy = Rc::new(offline::Offline::new(move |frame| {
+            let Some(target) = target.upgrade() else {
+                return;
+            };
             if frame {
                 target.frame_ready.set(true);
             }
             target.window.request_redraw();
         }));
+        let delegate = Rc::downgrade(&policy);
         servo.set_delegate(policy.clone());
         let view = WebViewBuilder::new(&servo, rendering_context.clone())
             .url(aether_core::start_page())
@@ -131,8 +163,17 @@ impl AppState {
             rendering_context,
             display,
             drawable,
+            delegate,
+            probe: std::env::args_os()
+                .any(|arg| arg == "--lifecycle-test")
+                .then(lifecycle::Probe::default),
             smoke: std::env::args_os().any(|arg| arg == "--smoke-test"),
         })
+    }
+
+    fn change_scale(&mut self, scale: f64) {
+        self.view.set_hidpi_scale_factor(Scale::new(scale as f32));
+        self.resize(self.display.window.inner_size());
     }
 
     fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
@@ -157,13 +198,23 @@ impl ApplicationHandler<WakerEvent> for App {
                 };
             }
             Self::Running(state) => state.resize(state.display.window.inner_size()),
-            Self::Failed(_) => event_loop.exit(),
+            Self::Failed(_) | Self::Closed => event_loop.exit(),
         }
+    }
+
+    fn exiting(&mut self, _: &winit::event_loop::ActiveEventLoop) {
+        self.close();
     }
 
     fn user_event(&mut self, _event_loop: &winit::event_loop::ActiveEventLoop, _event: WakerEvent) {
         if let Self::Running(state) = self {
             state.servo.spin_event_loop();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        if let Self::Running(state) = self {
+            state.check_transition(event_loop);
         }
     }
 
@@ -181,13 +232,17 @@ impl ApplicationHandler<WakerEvent> for App {
                 let view = &state.view;
                 view.paint();
                 state.rendering_context.present();
-                if state.smoke
+                if (state.smoke || state.probe.is_some())
                     && state.display.frame_ready.get()
                     && view.load_status() == LoadStatus::Complete
                     && view.page_title().as_deref() == Some("Aether")
                 {
-                    println!("AETHER_FRAME_OK");
-                    event_loop.exit();
+                    if state.probe.is_some() {
+                        state.presented(event_loop);
+                    } else {
+                        println!("AETHER_FRAME_OK");
+                        event_loop.exit();
+                    }
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -215,10 +270,7 @@ impl ApplicationHandler<WakerEvent> for App {
             }
             WindowEvent::Resized(size) => state.resize(size),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                state
-                    .view
-                    .set_hidpi_scale_factor(Scale::new(scale_factor as f32));
-                state.resize(state.display.window.inner_size());
+                state.change_scale(scale_factor);
             }
             WindowEvent::Occluded(false) => state.resize(state.display.window.inner_size()),
             _ => (),
@@ -246,5 +298,20 @@ impl embedder_traits::EventLoopWaker for Waker {
         if let Err(error) = self.0.send_event(WakerEvent) {
             warn!(?error, "Failed to wake event loop");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::App;
+
+    #[test]
+    fn closing_without_views_is_idempotent_and_preserves_errors() {
+        let mut closed = App::Closed;
+        closed.close();
+        assert!(matches!(closed, App::Closed));
+        let mut failed = App::Failed("startup".into());
+        failed.close();
+        assert!(matches!(failed, App::Failed(reason) if reason == "startup"));
     }
 }
