@@ -67,6 +67,7 @@ dependencies = [
  "url",
  "webrender_api",
  "winit",
+ "x11rb",
 ]
 
 [[package]]
