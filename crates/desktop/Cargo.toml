@@ -25,6 +25,11 @@ servo = { version = "=0.9.0", features = ["no-wgl"] }
 name = "isolation"
 harness = false
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1.7", features = ["fs", "process"] }
+x11rb = "0.13.2"
+tempfile = "3"
+
 [dev-dependencies]
 tempfile = "3"
 url = "2.5"

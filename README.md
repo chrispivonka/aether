@@ -96,6 +96,17 @@ that profile, including the bundled partition. Neither command enables
 remote browsing. Only the offline test fixture populates web origins today.
 See [profile recovery and storage boundaries](docs/security.md#local-profiles).
 
+### Private windows on Linux
+
+Run `cargo run --locked -p aether -- --private`. Check for **Private** at
+the start of the window title. Tabs share that window's temporary session.
+Another private launch starts a separate session. Closing the window
+discards its data. Named profiles and preview flags cannot be combined
+with private mode. The bundled page remains the only allowed destination.
+
+Aether refuses private launches on macOS and Windows and on Linux without
+a private tmpfs workspace. See [privacy limits and crash recovery](docs/security.md#private-windows).
+
 ### Reproducing and updating builds
 
 The stable channel follows Rust releases. The initial lockfile and core tests used Rust 1.101.0 on Linux x86-64. CI prints the actual compiler commit and host for each run. For comparison with that baseline, install `rustup toolchain install 1.101.0` and run `cargo +1.101.0 test --locked -p aether-core`.

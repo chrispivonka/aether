@@ -18,6 +18,37 @@ pub enum Probe {
     Done,
 }
 
+// winit 0.30.13 returns an empty title on X11. Read this window's
+// UTF-8 title directly from the test display after tab transitions.
+#[cfg(target_os = "linux")]
+fn verify_private_title(window: &winit::window::Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
+
+    let id = match window.window_handle().unwrap().as_raw() {
+        RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).unwrap(),
+        RawWindowHandle::Xcb(handle) => handle.window.get(),
+        RawWindowHandle::Wayland(_) => {
+            assert!(window.title().starts_with("Private · "));
+            return;
+        }
+        _ => panic!("Unexpected Linux display backend"),
+    };
+    let (connection, _) = x11rb::connect(None).unwrap();
+    let atom = connection
+        .intern_atom(false, b"_NET_WM_NAME")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let property = connection
+        .get_property(false, id, atom, AtomEnum::ANY, 0, 256)
+        .unwrap()
+        .reply()
+        .unwrap();
+    assert!(property.value.starts_with("Private · ".as_bytes()));
+}
+
 impl AppState {
     // Feed synthetic geometry through the same handlers as OS events. Do this
     // before requesting a real resize, so completion still requires a new frame.
@@ -34,6 +65,11 @@ impl AppState {
             assert_eq!(first, self.tabs.active().id());
         }
         assert!(!self.tab_action(Action::Close));
+        #[cfg(target_os = "linux")]
+        if self.private {
+            verify_private_title(&self.display.window);
+            println!("Private window title verified");
+        }
         println!("Tab churn and final close verified");
         let original = self.tabs.active().size();
         for empty in [PhysicalSize::new(0, 480), PhysicalSize::new(640, 0)] {
