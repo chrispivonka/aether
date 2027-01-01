@@ -14,6 +14,7 @@ pub fn options() -> servo::Opts {
 pub struct Offline {
     redraw: Box<dyn Fn(bool)>,
     pub ime: Option<Box<dyn Fn(bool)>>,
+    active_view: std::cell::Cell<Option<servo::WebViewId>>,
     active_ime: std::cell::Cell<Option<servo::EmbedderControlId>>,
     #[cfg(test)]
     pub blocked: std::cell::RefCell<Vec<String>>,
@@ -28,6 +29,7 @@ impl Offline {
         Self {
             redraw: Box::new(redraw),
             ime: None,
+            active_view: Default::default(),
             active_ime: Default::default(),
             #[cfg(test)]
             blocked: Default::default(),
@@ -36,6 +38,15 @@ impl Offline {
             #[cfg(test)]
             navigations: Default::default(),
         }
+    }
+
+    pub fn select(&self, view: Option<servo::WebViewId>) {
+        self.active_ime.set(None);
+        self.active_view.set(view);
+    }
+
+    fn visible(&self, view: &WebView) -> bool {
+        self.active_view.get().is_none_or(|id| id == view.id())
     }
 
     fn filter(&self, load: WebResourceLoad) {
@@ -67,14 +78,20 @@ impl ServoDelegate for Offline {
 }
 
 impl WebViewDelegate for Offline {
-    fn show_embedder_control(&self, _: WebView, control: servo::EmbedderControl) {
+    fn show_embedder_control(&self, view: WebView, control: servo::EmbedderControl) {
+        if !self.visible(&view) {
+            return;
+        }
         if let (Some(toggle), servo::EmbedderControl::InputMethod(method)) = (&self.ime, control) {
             self.active_ime.set(Some(method.id()));
             toggle(true);
         }
     }
 
-    fn hide_embedder_control(&self, _: WebView, id: servo::EmbedderControlId) {
+    fn hide_embedder_control(&self, view: WebView, id: servo::EmbedderControlId) {
+        if !self.visible(&view) {
+            return;
+        }
         if let Some(toggle) = &self.ime
             && self.active_ime.get() == Some(id)
         {
@@ -117,15 +134,24 @@ impl WebViewDelegate for Offline {
         self.popups.set(self.popups.get() + 1);
     }
 
-    fn notify_load_status_changed(&self, _: WebView, _: LoadStatus) {
+    fn notify_load_status_changed(&self, view: WebView, _: LoadStatus) {
+        if !self.visible(&view) {
+            return;
+        }
         (self.redraw)(false);
     }
 
-    fn notify_page_title_changed(&self, _: WebView, _: Option<String>) {
+    fn notify_page_title_changed(&self, view: WebView, _: Option<String>) {
+        if !self.visible(&view) {
+            return;
+        }
         (self.redraw)(false);
     }
 
-    fn notify_new_frame_ready(&self, _: WebView) {
+    fn notify_new_frame_ready(&self, view: WebView) {
+        if !self.visible(&view) {
+            return;
+        }
         (self.redraw)(true);
     }
 }

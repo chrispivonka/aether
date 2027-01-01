@@ -27,6 +27,14 @@ struct Fixture {
 }
 
 impl WebViewDelegate for Fixture {
+    fn notify_page_title_changed(&self, view: WebView, title: Option<String>) {
+        self.policy.notify_page_title_changed(view, title);
+    }
+
+    fn notify_load_status_changed(&self, view: WebView, status: LoadStatus) {
+        self.policy.notify_load_status_changed(view, status);
+    }
+
     fn request_navigation(&self, view: WebView, request: servo::NavigationRequest) {
         self.policy.request_navigation(view, request);
     }
@@ -101,7 +109,9 @@ fn local_navigation() {
     options.config_dir = Some(profile.path().to_owned());
     assert!(options.temporary_storage && !options.ignore_certificate_errors);
     let servo = ServoBuilder::default().opts(options).build();
-    let policy = Rc::new(offline::Offline::new(|_| {}));
+    let changes = Rc::new(Cell::new(0));
+    let sink = changes.clone();
+    let policy = Rc::new(offline::Offline::new(move |_| sink.set(sink.get() + 1)));
     servo.set_delegate(policy.clone());
     let fixture = Rc::new(Fixture {
         http: http.clone(),
@@ -118,7 +128,17 @@ fn local_navigation() {
             .delegate(fixture.clone())
             .build()
     };
+    let foreground = open(aether_core::start_page());
+    policy.select(Some(foreground.id()));
+    wait(&servo, "foreground ready", || {
+        foreground.load_status() == LoadStatus::Complete
+            && foreground.page_title().as_deref() == Some("Aether")
+    });
+    assert!(changes.get() > 0);
+    changes.set(0);
     let page = open(http.join("start").unwrap());
+    page.hide();
+    page.set_focused(false);
     let finish = http.join("finish").unwrap();
     wait(&servo, "chain and final URL", || {
         page.load_status() == LoadStatus::Complete
@@ -126,6 +146,15 @@ fn local_navigation() {
             && page.url().as_ref() == Some(&finish)
     });
     assert_eq!(fixture.hops.get(), 2);
+    assert_eq!(
+        changes.get(),
+        0,
+        "background redirect updated the active UI"
+    );
+    assert_eq!(foreground.page_title().as_deref(), Some("Aether"));
+    assert_eq!(foreground.url(), Some(aether_core::start_page()));
+    assert!(!foreground.can_go_back() && !foreground.can_go_forward());
+    println!("Verified background redirect isolation");
     let _blocked = open(http.join("blocked").unwrap());
     wait(&servo, "blocked redirect", || fixture.denied.get());
     let failed = open(http.join("failure").unwrap());

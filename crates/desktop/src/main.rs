@@ -12,6 +12,7 @@ mod lifecycle;
 mod live;
 mod offline;
 mod preview;
+mod tabs;
 mod wire;
 
 use std::cell::Cell;
@@ -20,9 +21,7 @@ use std::rc::Rc;
 
 use embedder_traits::LoadStatus;
 use euclid::Scale;
-use servo::{
-    RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder, WindowRenderingContext,
-};
+use servo::{RenderingContext, Servo, ServoBuilder, WebViewBuilder, WindowRenderingContext};
 use tracing::warn;
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
@@ -56,7 +55,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 struct AppState {
     // Drop the view and rendering context before the native window.
-    view: WebView,
+    tabs: tabs::Tabs,
+    keys: winit::keyboard::ModifiersState,
     servo: Servo,
     rendering_context: Rc<WindowRenderingContext>,
     display: Rc<Display>,
@@ -166,12 +166,14 @@ impl AppState {
             .url(aether_core::start_page())
             .hidpi_scale_factor(Scale::new(display.window.scale_factor() as f32))
             .clipboard_delegate(policy.clone())
-            .delegate(policy)
+            .delegate(policy.clone())
             .build();
+        policy.select(Some(view.id()));
         view.set_focused(display.window.has_focus());
         Ok(Self {
             input: input::Input::default(),
-            view,
+            tabs: tabs::Tabs::new(view),
+            keys: Default::default(),
             servo,
             rendering_context,
             display,
@@ -185,14 +187,16 @@ impl AppState {
     }
 
     fn change_scale(&mut self, scale: f64) {
-        self.view.set_hidpi_scale_factor(Scale::new(scale as f32));
+        self.tabs
+            .active()
+            .set_hidpi_scale_factor(Scale::new(scale as f32));
         self.resize(self.display.window.inner_size());
     }
 
     fn resize(&mut self, size: winit::dpi::PhysicalSize<u32>) {
         self.drawable = size.width > 0 && size.height > 0;
         if self.drawable {
-            self.view.resize(size);
+            self.tabs.active().resize(size);
             self.display.window.request_redraw();
         }
     }
@@ -239,10 +243,26 @@ impl ApplicationHandler<WakerEvent> for App {
     ) {
         let Self::Running(state) = self else { return };
         state.servo.spin_event_loop();
+        match &event {
+            WindowEvent::ModifiersChanged(keys) => state.keys = keys.state(),
+            WindowEvent::Focused(false) => state.keys = Default::default(),
+            WindowEvent::KeyboardInput {
+                event: key,
+                is_synthetic: false,
+                ..
+            } if let Some(action) = tabs::shortcut(state.keys, &key.logical_key) => {
+                if key.state.is_pressed() && !key.repeat && !state.tab_action(action) {
+                    event_loop.exit();
+                }
+                return;
+            }
+            _ => {}
+        }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::RedrawRequested if state.drawable => {
-                let view = &state.view;
+                state.update_title();
+                let view = state.tabs.active();
                 view.paint();
                 state.rendering_context.present();
                 if (state.smoke || state.probe.is_some())
@@ -263,7 +283,7 @@ impl ApplicationHandler<WakerEvent> for App {
                 state.change_scale(scale_factor);
             }
             WindowEvent::Occluded(false) => state.resize(state.display.window.inner_size()),
-            event => state.input.handle(&state.view, event),
+            event => state.input.handle(state.tabs.active(), event),
         }
     }
 }

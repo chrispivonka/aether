@@ -135,6 +135,7 @@ fn main() {
         .clipboard_delegate(guard.clone())
         .delegate(guard.clone())
         .build();
+    guard.select(Some(view.id()));
     let clipboard: Rc<dyn servo::ClipboardDelegate> = guard.clone();
     assert!(Rc::ptr_eq(&view.clipboard_delegate(), &clipboard));
     let wait = |condition: &dyn Fn() -> bool| {

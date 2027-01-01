@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 """A host-owned navigation window for the confined, single-frame preview."""
+from dataclasses import dataclass, field
 import math
 import platform
 import queue
@@ -68,17 +69,32 @@ def landscape(canvas, width, height):
     canvas.tag_lower("sky")
 
 
+@dataclass(eq=False)
+class Tab:
+    history: list = field(default_factory=lambda: [HOME])
+    index: int = 0
+    pending: object = None
+    photo: object = None
+    status: str = ""
+    draft: str = ""
+
+    @property
+    def title(self):
+        if self.pending:
+            return "Loading…"
+        return "New tab" if self.history[self.index] == HOME else "Welcome"
+
+
 class Browser:
     def __init__(self, root, host, fetch):
         self.root, self.host, self.fetch = root, host, fetch
-        self.history, self.index = [HOME], 0
-        self.pending = None
+        self.tab = Tab()
+        self.tabs = [self.tab]
         self.results = queue.Queue()
         self.render_lock = threading.Lock()
-        self.photo = None
         root.title("Aether  ·  Offline preview")
-        root.geometry("960x640")
-        root.minsize(720, 480)
+        root.geometry("1100x680")
+        root.minsize(820, 500)
         root.protocol("WM_DELETE_WINDOW", self.close)
         style = ttk.Style(root)
         if not MAC:
@@ -103,6 +119,7 @@ class Browser:
             item = ttk.Button(bar, text=name, width=len(name)+2, command=command)
             item.pack(side="left", padx=2)
             return item
+        self.toggle = button("Tabs", self.toggle_sidebar)
         self.back = button("Back", lambda: self.move(-1))
         self.forward = button("Forward", lambda: self.move(1))
         self.reload = button("Reload", self.refresh)
@@ -113,6 +130,27 @@ class Browser:
         button("Go", lambda: self.submit(self.address))
         self.status = tk.StringVar()
         ttk.Label(root, textvariable=self.status, padding=(12, 5)).pack(side="bottom", fill="x")
+        self.side = ttk.Frame(root, padding=(10, 16))
+        self.side.pack(side="left", fill="y")
+        ttk.Button(self.side, text="+   New tab", command=self.new_tab).pack(fill="x")
+        ttk.Label(self.side, text="PINNED", padding=(6, 18, 6, 6)).pack(anchor="w")
+        for name, route in (("New tab page", HOME), ("Welcome", WELCOME)):
+            ttk.Button(self.side, text=name, command=lambda r=route: self.open(r)).pack(fill="x")
+        ttk.Separator(self.side).pack(fill="x", pady=12)
+        self.count = ttk.Label(self.side, padding=(6, 0, 6, 8))
+        self.count.pack(anchor="w")
+        self.rows = tk.Listbox(self.side, width=21, height=6, activestyle="underline",
+                               font=("TkDefaultFont", 12), borderwidth=0, highlightthickness=1,
+                               bg="#10182c", fg="#c4d3ed", selectbackground="#22485e",
+                               selectforeground="#a1fff0", highlightbackground="#10182c",
+                               highlightcolor="#6de2d6", exportselection=False)
+        self.rows.pack(fill="both", expand=True)
+        self.rows.bind("<<ListboxSelect>>", self.choose)
+        for key, offset in (("<Up>", -1), ("<Down>", 1)):
+            self.rows.bind(key, lambda event, d=offset: self.shortcut(
+                lambda: self.select((self.tabs.index(self.tab)+d) % len(self.tabs), sidebar=True)))
+        self.rows.bind("<Return>", lambda _: self.focus_page())
+        ttk.Button(self.side, text="Close tab", command=self.close_tab).pack(fill="x", pady=6)
         self.stage = tk.Frame(root, bg="#101932", takefocus=True)
         self.stage.pack(fill="both", expand=True)
         self.page = tk.Label(self.stage, borderwidth=0, highlightthickness=0)
@@ -134,15 +172,78 @@ class Browser:
                     "<F5>": self.refresh, "<Escape>": self.escape,
                     "<Command-bracketleft>" if MAC else "<Alt-Left>": lambda: self.move(-1),
                     "<Command-bracketright>" if MAC else "<Alt-Right>": lambda: self.move(1)}
+        bindings.update({f"<{mod}-t>": self.new_tab, f"<{mod}-w>": self.close_tab,
+                         f"<{mod}-Shift-S>": self.toggle_sidebar,
+                         "<Control-Tab>": lambda: self.step(1),
+                         "<Control-Shift-Tab>": lambda: self.step(-1)})
+        if not MAC:
+            bindings["<Control-ISO_Left_Tab>"] = lambda: self.step(-1)
+        for n in range(1, 10):
+            bindings[f"<{mod}-{n}>"] = lambda n=n: self.select(-1 if n == 9 else n-1)
         for sequence, action in bindings.items():
             root.bind(sequence, lambda event, fn=action: self.shortcut(fn))
-        self.commit(HOME, 0, None)
+        self.commit(self.tab, HOME, 0, None)
         self.timer = root.after(40, self.poll)
 
     @staticmethod
     def shortcut(action):
         action()
         return "break"
+
+    def toggle_sidebar(self):
+        if self.side.winfo_manager():
+            self.side.pack_forget()
+            self.toggle.focus_set()
+        else:
+            self.side.pack(side="left", fill="y", before=self.stage)
+            self.rows.focus_set()
+            self.rows.see(self.tabs.index(self.tab))
+
+    def new_tab(self):
+        self.tabs.append(Tab())
+        self.select(-1)
+
+    def step(self, offset):
+        self.select((self.tabs.index(self.tab) + offset) % len(self.tabs))
+
+    def choose(self, _):
+        selection = self.rows.curselection()
+        if selection:
+            self.select(selection[0], sidebar=True)
+
+    def select(self, i, sidebar=False):
+        if i >= len(self.tabs) or self.tabs[i] is self.tab:
+            return
+        self.tab.draft = self.center.get()
+        self.tab = self.tabs[i]
+        self.present()
+        if sidebar:
+            self.rows.focus_set()
+
+    def close_tab(self):
+        if len(self.tabs) == 1:
+            self.close()
+            return
+        index = self.tabs.index(self.tab)
+        self.cancel()
+        self.tabs.pop(index)
+        self.tab = self.tabs[min(index, len(self.tabs)-1)]
+        self.present()
+
+    def update_rows(self):
+        self.rows.delete(0, "end")
+        for i, tab in enumerate(self.tabs, 1):
+            self.rows.insert("end", f"  {i:02}    {tab.title}")
+        i = self.tabs.index(self.tab)
+        self.rows.selection_set(i)
+        self.rows.activate(i)
+        self.rows.see(i)
+        self.count.configure(text=f"TABS   {len(self.tabs)}")
+        self.root.title(f"{self.tab.title}  ·  Aether  ·  {i+1}/{len(self.tabs)}")
+
+    def message(self, text):
+        self.tab.status = text
+        self.status.set(text)
 
     def draw(self, event):
         w, h = event.width, event.height
@@ -157,7 +258,7 @@ class Browser:
 
     def restore(self):
         self.address.delete(0, "end")
-        self.address.insert(0, self.history[self.index])
+        self.address.insert(0, self.tab.history[self.tab.index])
 
     def escape(self):
         self.cancel()
@@ -177,41 +278,42 @@ class Browser:
             self.open(HOME if route == "newtab" else WELCOME)
         else:
             self.restore()
-            self.status.set({"offline": "Offline preview · Web browsing is disabled.",
+            self.message({"offline": "Offline preview · Web browsing is disabled.",
                              "invalid": "Invalid address · Enter a full https:// address or aether://welcome."
                              }.get(route, "Address check failed. Nothing opened."))
 
     def controls(self):
-        for widget, enabled in ((self.back, self.index > 0),
-                                (self.forward, self.index+1 < len(self.history)),
-                                (self.reload, not self.pending), (self.stop, self.pending)):
+        self.update_rows()
+        for widget, enabled in ((self.back, self.tab.index > 0),
+                                (self.forward, self.tab.index+1 < len(self.tab.history)),
+                                (self.reload, not self.tab.pending), (self.stop, self.tab.pending)):
             widget.state(["!disabled" if enabled else "disabled"])
 
     def cancel(self):
-        if self.pending:
-            self.pending.set()
-            self.pending = None
-            self.status.set("Stopped")
+        if self.tab.pending:
+            self.tab.pending.set()
+            self.tab.pending = None
+            self.message("Stopped")
             self.controls()
 
     def move(self, delta):
-        i = self.index + delta
-        if 0 <= i < len(self.history):
-            self.open(self.history[i], i)
+        i = self.tab.index + delta
+        if 0 <= i < len(self.tab.history):
+            self.open(self.tab.history[i], i)
 
     def refresh(self):
-        self.open(self.history[self.index], self.index)
+        self.open(self.tab.history[self.tab.index], self.tab.index)
 
     def open(self, url, index=None):
         self.cancel()
         self.restore()
         if url == HOME:
-            self.commit(HOME, index, None)
+            self.commit(self.tab, HOME, index, None)
             return
         if url != WELCOME:
             raise ValueError("Unknown host route")
-        token = self.pending = threading.Event()
-        self.status.set("Loading bundled page…")
+        token = self.tab.pending = threading.Event()
+        self.message("Loading bundled page…")
         self.controls()
         results, fetch, lock = self.results, self.fetch, self.render_lock
 
@@ -231,41 +333,58 @@ class Browser:
         try:
             while True:
                 token, index, data = self.results.get_nowait()
-                if token is not self.pending:
+                owner = next((tab for tab in self.tabs if tab.pending is token), None)
+                if owner is None:
                     continue
-                self.pending = None
+                owner.pending = None
                 if data is None:
-                    self.status.set("Confined page unavailable. Nothing opened.")
-                    self.controls()
+                    owner.status = "Confined page unavailable. Nothing opened."
+                    if owner is self.tab:
+                        self.status.set(owner.status)
+                        self.controls()
+                    else:
+                        self.update_rows()
                 else:
-                    self.commit(WELCOME, index, tk.PhotoImage(data=data, format="PPM"))
+                    self.commit(owner, WELCOME, index, tk.PhotoImage(data=data, format="PPM"))
         except queue.Empty:
             pass
         self.timer = self.root.after(40, self.poll)
 
-    def commit(self, url, index, photo):
+    def commit(self, tab, url, index, photo):
         if index is not None:
-            self.index = index
-        elif url != self.history[self.index]:
-            self.history[self.index+1:] = [url]
-            self.index += 1
-        self.photo = photo
+            tab.index = index
+        elif url != tab.history[tab.index]:
+            tab.history[tab.index+1:] = [url]
+            tab.index += 1
+        tab.photo = photo
+        tab.draft = ""
+        tab.status = "Offline preview   ·   " + ("New tab" if url == HOME else "Bundled page · Snapshot")
+        if tab is self.tab:
+            self.present()
+        else:
+            self.update_rows()
+
+    def present(self):
+        url = self.tab.history[self.tab.index]
+        self.status.set(self.tab.status or "Offline preview   ·   New tab")
         self.page.place_forget()
         self.home.pack_forget()
         self.center.delete(0, "end")
         if url == HOME:
+            self.center.insert(0, self.tab.draft)
             self.home.pack(fill="both", expand=True)
             self.center.focus_set()
         else:
-            self.page.configure(image=photo)
+            self.page.configure(image=self.tab.photo)
             self.page.place(relx=.5, rely=.5, anchor="center")
             self.stage.focus_set()
-        self.status.set("Offline preview   ·   " + ("New tab" if url == HOME else "Bundled page · Snapshot"))
         self.restore()
         self.controls()
 
     def close(self):
-        self.cancel()
+        for tab in self.tabs:
+            if tab.pending:
+                tab.pending.set()
         self.root.after_cancel(self.timer)
         self.root.destroy()
 

@@ -38,7 +38,7 @@ Success means a centered Aether title and violet sphere appear, the page repaint
 
 After the [confined preview setup](docs/security.md), run
 `/usr/bin/python3 scripts/browser.py` on Linux x86-64 or use the Tk-enabled
-Python from the macOS arm64 instructions. The default winit app is unchanged.
+Python from the macOS arm64 instructions. The default winit app uses its own Servo views.
 
 Use the centered field or the toolbar to open `aether://welcome` for a
 confined Servo snapshot. Home returns to `aether://newtab`. Back, Forward,
@@ -53,6 +53,25 @@ search, DNS or network access. A failed or stopped snapshot cannot commit
 history. The worker checks the bundled URL before returning pixels. No
 addresses come from pixel content. The preview does not support redirects,
 remote sites, interactive page input or Windows yet.
+
+### Tabs
+
+Use Ctrl+T and Ctrl+W (Command on macOS) to create and close tabs.
+Ctrl+Tab and Ctrl+Shift+Tab cycle in either direction. Ctrl+1 through
+Ctrl+8 select by position and Ctrl+9 selects the last tab (Command on macOS).
+Closing the final tab closes the window.
+
+- The ordinary desktop app keeps a Servo WebView per tab. Its title bar
+  shows the selected view's title, local address, loading state and position.
+  Back and forward shortcuts consult Servo history for the selected view.
+  Every view remains limited to the bundled page.
+- The Tk preview has a vertical sidebar. Ctrl+Shift+S (Command+Shift+S
+  on macOS) toggles it. Restoring it focuses the selected row. Use Up and
+  Down to select, and Enter to focus the page. The two pinned shortcuts
+  open local destinations. Each preview tab stores independent host history,
+  snapshot and load state. These snapshots do not retain a live WebView.
+
+The sidebar and live WebViews are still separate while #8 is in progress.
 
 ### Reproducing and updating builds
 
