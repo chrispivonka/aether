@@ -57,6 +57,37 @@ content, ensure each renderer stays in its assigned partition across
 redirects, nested frames and tab changes. Multiple origins must never share
 the bundled instance.
 
+## Private windows
+
+The Linux launcher creates a unique workspace in the user's private
+directory under `/dev/shm`. It checks ownership, permissions and tmpfs.
+One child process owns one native window, including all its tabs. Its
+Servo instance starts with temporary storage and no configuration directory.
+History, permission denials, cookies and in-process caches stay local to
+that process. HOME, temporary storage and XDG data, cache, configuration
+and state paths point into the workspace. The parent retains no WebViews.
+The normal desktop's offline policy and capability denials still apply.
+
+Both processes hold shared locks on the window directory. After child
+exit, including a crash, the launcher removes the workspace. If both
+processes die, the next private launch removes orphaned window directories
+only after obtaining an exclusive lock. A surviving window keeps its lock.
+Cleanup errors fail the launch. macOS and Windows reject private mode
+until equivalent storage and recovery checks are available.
+
+This separates browser sessions. It does not protect against other processes
+running as the same user, system swap, crash dumps, display capture or OS
+logging. It does not establish renderer isolation or allow remote browsing.
+
+On Linux run `cargo test --locked -p aether --bin aether private_windows`.
+The synthetic same-origin test holds a persistent session open during
+two private launches. It checks cookies and localStorage, scans the
+disposable disk profile and memory workspace for the unique marker,
+kills a child, verifies orphan recovery and reopens the persistent profile.
+The scan covers those roots only. Run `python3 scripts/test_lifecycle.py`
+after building on a graphical desktop to check launch rejection and
+the private title across native tab changes.
+
 ## Browser policy
 
 [Offline](../crates/desktop/src/offline.rs) is installed on Servo and each WebView. [Core policy](../crates/core/src/lib.rs) compares the complete target with the bundled document. The start page also restricts resources via CSP.

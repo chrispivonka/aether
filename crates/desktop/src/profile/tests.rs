@@ -35,13 +35,13 @@ fn lock_version_and_scope() {
 #[cfg(target_os = "linux")]
 mod restart {
     use super::*;
-    use crate::offline;
+    use crate::{offline, private};
     use embedder_traits::WebResourceResponse;
     use servo::{
         ServoBuilder, SoftwareRenderingContext, WebResourceLoad, WebView, WebViewBuilder,
         WebViewDelegate,
     };
-    use std::process::Command;
+    use std::process::{Command, Stdio};
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
@@ -67,10 +67,16 @@ mod restart {
     fn records() {
         let base = env::var_os("AETHER_TEST_ROOT").unwrap();
         let origin = env::var("AETHER_TEST_ORIGIN").unwrap();
-        let profile =
-            Profile::open(Path::new(&base), &env::var("AETHER_TEST_NAME").unwrap()).unwrap();
+        let name = env::var("AETHER_TEST_NAME").unwrap();
         let mut options = offline::options();
-        profile.configure(&mut options, Some(&origin)).unwrap();
+        let (_profile, _lock) = if name == "private" {
+            assert!(options.temporary_storage && options.config_dir.is_none());
+            (None, Some(private::join_in(Path::new(&base)).unwrap()))
+        } else {
+            let profile = Profile::open(Path::new(&base), &name).unwrap();
+            profile.configure(&mut options, Some(&origin)).unwrap();
+            (Some(profile), None)
+        };
         rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .unwrap();
@@ -101,11 +107,129 @@ mod restart {
         view.evaluate_javascript(check, |_| {});
         wait(&env::var("AETHER_TEST_BEFORE").unwrap());
         if let Ok(value) = env::var("AETHER_TEST_SET") {
-            assert!(matches!(value.as_str(), "a" | "b" | "c"));
+            assert!(value.bytes().all(|b| b.is_ascii_alphanumeric()));
             view.evaluate_javascript(format!("document.cookie='id={value}; Max-Age=3600; Path=/'; localStorage.setItem('id','{value}'); {check}"), |_| {});
             wait(&format!("id={value}|{value}"));
         }
         fs::write(Path::new(&base).join("checked"), b"ok").unwrap();
+        if name == "private" || name == "regular" {
+            let mut signal = String::new();
+            io::stdin().read_line(&mut signal).unwrap();
+            if name == "regular" {
+                view.evaluate_javascript(
+                    format!("document.title='recheck'; {check}; document.title+='!'"),
+                    |_| {},
+                );
+                wait("id=a|a!");
+            }
+        }
+    }
+
+    fn process(
+        base: &Path,
+        name: &str,
+        origin: &str,
+        before: &str,
+        write: Option<&str>,
+    ) -> Command {
+        let mut child = Command::new(env::current_exe().unwrap());
+        child
+            .args([
+                "--ignored",
+                "--exact",
+                "profile::tests::restart::records",
+                "--nocapture",
+            ])
+            .env("AETHER_TEST_ROOT", base)
+            .env("AETHER_TEST_NAME", name)
+            .env("AETHER_TEST_ORIGIN", origin)
+            .env("AETHER_TEST_BEFORE", before)
+            .env_remove("AETHER_TEST_SET");
+        if let Some(value) = write {
+            child.env("AETHER_TEST_SET", value);
+        }
+        child
+    }
+
+    fn wait_ready(child: &mut std::process::Child, base: &Path) {
+        let start = Instant::now();
+        let ready = base.join("checked");
+        while !ready.exists() {
+            assert!(
+                child.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(25)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(ready).unwrap();
+    }
+
+    fn scan(base: &Path, marker: &str) {
+        for entry in base.read_dir().unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                scan(&entry.path(), marker);
+            } else if entry.file_type().unwrap().is_file() {
+                let bytes = fs::read(entry.path()).unwrap();
+                assert!(
+                    !bytes.windows(marker.len()).any(|b| b == marker.as_bytes()),
+                    "private marker persisted"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn private_windows_do_not_share_or_restore_records() {
+        let disk = tempfile::tempdir().unwrap();
+        let memory = tempfile::tempdir_in("/dev/shm").unwrap();
+        let base = memory.path();
+        let persistent = disk.path().join("Aether");
+        let marker = format!(
+            "private{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let mut normal = process(&persistent, "regular", FIRST, "|null", Some("a"))
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_ready(&mut normal, &persistent);
+        for crash in [true, false] {
+            let (temp, lock) = private::session(base).unwrap();
+            let mut command = process(base, "private", FIRST, "|null", Some(&marker));
+            private::isolate(&mut command, temp.path());
+            let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
+            wait_ready(&mut child, base);
+            assert!(normal.try_wait().unwrap().is_none());
+            scan(disk.path(), &marker);
+            scan(base, &marker);
+            if crash {
+                // Simulate a dead supervisor. A new launch must spare the live window.
+                let orphan = temp.keep();
+                drop(lock);
+                drop(private::session(base).unwrap());
+                assert!(orphan.exists());
+                child.kill().unwrap();
+                child.wait().unwrap();
+                drop(private::session(base).unwrap());
+                assert!(!orphan.exists());
+            } else {
+                assert!(child.wait().unwrap().success());
+                temp.close().unwrap();
+            }
+            assert_eq!(base.read_dir().unwrap().count(), 0);
+        }
+        assert!(normal.wait().unwrap().success());
+        scan(disk.path(), &marker);
+        assert!(
+            process(&persistent, "regular", FIRST, "id=a|a", None)
+                .stdin(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
     }
 
     #[test]
@@ -113,22 +237,7 @@ mod restart {
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path().join("Aether");
         let run = |name: &str, origin: &str, before: &str, write: Option<&str>| {
-            let mut child = Command::new(env::current_exe().unwrap());
-            child
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "profile::tests::restart::records",
-                    "--nocapture",
-                ])
-                .env("AETHER_TEST_ROOT", &base)
-                .env("AETHER_TEST_NAME", name)
-                .env("AETHER_TEST_ORIGIN", origin)
-                .env("AETHER_TEST_BEFORE", before)
-                .env_remove("AETHER_TEST_SET");
-            if let Some(value) = write {
-                child.env("AETHER_TEST_SET", value);
-            }
+            let mut child = process(&base, name, origin, before, write);
             assert!(
                 child.status().unwrap().success(),
                 "{name} {origin} {before}"

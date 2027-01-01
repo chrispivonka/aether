@@ -12,6 +12,8 @@ mod lifecycle;
 mod live;
 mod offline;
 mod preview;
+#[cfg(target_os = "linux")]
+mod private;
 mod profile;
 mod tabs;
 mod wire;
@@ -31,6 +33,30 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::Window;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let private_requested = args
+        .iter()
+        .any(|arg| arg.as_encoded_bytes().starts_with(b"--private"));
+    #[cfg(target_os = "linux")]
+    let _private_lock = if private_requested {
+        let lifecycle = args.len() == 2 && args[1] == "--lifecycle-test";
+        if args.len() != 1 && !lifecycle {
+            return Err("Use --private alone, without profile or preview options".into());
+        }
+        if args[0] == "--private" {
+            return Ok(private::launch(lifecycle)?);
+        }
+        if args[0] != "--private-window" {
+            return Err("Invalid private window options".into());
+        }
+        Some(private::join()?)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "linux"))]
+    if private_requested {
+        return Err("Private windows require verified temporary storage on Linux".into());
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--classify-address")) {
         return Ok(address::run()?);
     }
@@ -70,6 +96,7 @@ struct AppState {
     display: Rc<Display>,
     delegate: std::rc::Weak<offline::Offline>,
     input: input::Input,
+    private: bool,
     smoke: bool,
     probe: Option<lifecycle::Probe>,
     drawable: bool,
@@ -123,8 +150,16 @@ impl AppState {
         waker: Waker,
         options: servo::Opts,
     ) -> Result<Self, String> {
+        let private = std::env::args_os()
+            .nth(1)
+            .is_some_and(|a| a == "--private-window");
+        let initial_title = if private {
+            "Private · Aether"
+        } else {
+            "Aether"
+        };
         let window = event_loop
-            .create_window(Window::default_attributes().with_title("Aether"))
+            .create_window(Window::default_attributes().with_title(initial_title))
             .map_err(|e| format!("Could not create a native window: {e}"))?;
         let size = window.inner_size();
         let drawable = size.width > 0 && size.height > 0;
@@ -194,6 +229,7 @@ impl AppState {
             probe: std::env::args_os()
                 .any(|arg| arg == "--lifecycle-test")
                 .then(lifecycle::Probe::default),
+            private,
             smoke: std::env::args_os().any(|arg| arg == "--smoke-test"),
         })
     }

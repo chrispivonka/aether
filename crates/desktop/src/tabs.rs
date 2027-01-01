@@ -98,8 +98,9 @@ impl AppState {
         } else {
             ""
         };
+        let mode = if self.private { "Private · " } else { "" };
         let caption = format!(
-            "{status}{title} · {address} · Tab {} of {}",
+            "{mode}{status}{title} · {address} · Tab {} of {}",
             self.tabs.selected + 1,
             self.tabs.len()
         );

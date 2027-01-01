@@ -34,6 +34,10 @@ impl AppState {
             assert_eq!(first, self.tabs.active().id());
         }
         assert!(!self.tab_action(Action::Close));
+        if self.private {
+            assert!(self.display.window.title().starts_with("Private · "));
+            println!("Private window title verified");
+        }
         println!("Tab churn and final close verified");
         let original = self.tabs.active().size();
         for empty in [PhysicalSize::new(0, 480), PhysicalSize::new(640, 0)] {
