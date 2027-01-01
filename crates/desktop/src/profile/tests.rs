@@ -271,3 +271,39 @@ mod restart {
         run("two", FIRST, "id=b|b", None);
     }
 }
+
+#[cfg(target_os = "linux")]
+mod privacy;
+
+#[test]
+fn privacy_exception_scope() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path().join("Aether");
+    let profile = Profile::open(&base, "one").unwrap();
+    let top = "https://alpha.test";
+    let third = "https://tracker.test";
+    for invalid in [
+        top,
+        "http://tracker.test",
+        "https://tracker.test/path",
+        "https://tracker.test?key=private",
+        "https://user@tracker.test",
+    ] {
+        assert!(profile.set_embed(top, invalid, true).is_err());
+    }
+    profile.set_embed(top, third, true).unwrap();
+    assert!(
+        !profile
+            .embed_allowed(top, "https://tracker.test:444")
+            .unwrap()
+    );
+    assert!(!profile.embed_allowed(third, top).unwrap());
+    assert!(
+        !Profile::open(&base, "two")
+            .unwrap()
+            .embed_allowed(top, third)
+            .unwrap()
+    );
+    profile.clear(top).unwrap();
+    assert!(!profile.embed_allowed(top, third).unwrap());
+}

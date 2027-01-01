@@ -122,6 +122,41 @@ impl Profile {
             .join(format!("{:x}", Sha256::digest(canonical.as_bytes()))))
     }
 
+    // Compare exact origins, including port. Never store a path or query.
+    fn exception(&self, top: &str, embedded: &str) -> io::Result<PathBuf> {
+        let site = self.partition(top)?;
+        let target = self.partition(embedded)?;
+        if site == target || !top.starts_with("https://") || !embedded.starts_with("https://") {
+            return Err(Error::other("Use two distinct canonical HTTPS origins"));
+        }
+        Ok(site.join("exceptions").join(target.file_name().unwrap()))
+    }
+
+    fn embed_allowed(&self, top: &str, embedded: &str) -> io::Result<bool> {
+        let rule = self.exception(top, embedded)?;
+        if !rule.try_exists()? {
+            return Ok(false);
+        }
+        let metadata = rule.symlink_metadata()?;
+        Ok(metadata.is_file() && metadata.len() == 2 && fs::read(rule)? == b"1\n")
+    }
+
+    fn set_embed(&self, top: &str, embedded: &str, allow: bool) -> io::Result<()> {
+        let rule = self.exception(top, embedded)?;
+        if allow {
+            directory(&self.partition(top)?)?;
+            directory(rule.parent().unwrap())?;
+            if !self.embed_allowed(top, embedded)? {
+                let mut file = File::create_new(rule)?;
+                file.write_all(b"1\n")?;
+                file.sync_all()?;
+            }
+        } else if rule.try_exists()? {
+            fs::remove_file(rule)?;
+        }
+        Ok(())
+    }
+
     fn clear(&self, target: &str) -> io::Result<()> {
         let path = if target == "all" {
             self.sites.clone()
@@ -148,18 +183,21 @@ impl Profile {
 
 pub enum Startup {
     Run(Option<Profile>),
-    Cleared,
+    Done,
 }
 
 pub fn startup() -> io::Result<Startup> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if !args
-        .iter()
-        .any(|a| a == "--profile" || a == "--clear-site-data")
-    {
+    if !args.iter().any(|a| {
+        a == "--profile" || a == "--clear-site-data" || a.as_encoded_bytes().ends_with(b"-embed")
+    }) {
         return Ok(Startup::Run(None));
     }
-    let usage = || Error::other("Use --profile NAME [--clear-site-data ORIGIN|all]");
+    let usage = || {
+        Error::other(
+            "Use --profile NAME [--clear-site-data ORIGIN|all] or --profile NAME --{allow,check,revoke}-embed TOP THIRD",
+        )
+    };
     let [flag, name, rest @ ..] = args.as_slice() else {
         return Err(usage());
     };
@@ -171,7 +209,26 @@ pub fn startup() -> io::Result<Startup> {
         [] => Ok(Startup::Run(Some(Profile::open(&root()?, name)?))),
         [clear, target] if clear == "--clear-site-data" => {
             Profile::open(&root()?, name)?.clear(target.to_str().ok_or_else(usage)?)?;
-            Ok(Startup::Cleared)
+            Ok(Startup::Done)
+        }
+        [action, top, third]
+            if matches!(
+                action.to_str(),
+                Some("--allow-embed" | "--revoke-embed" | "--check-embed")
+            ) =>
+        {
+            let profile = Profile::open(&root()?, name)?;
+            let top = top.to_str().ok_or_else(usage)?;
+            let third = third.to_str().ok_or_else(usage)?;
+            if action != "--check-embed" {
+                profile.set_embed(top, third, action == "--allow-embed")?;
+            }
+            if profile.embed_allowed(top, third)? {
+                println!("Exact origin pair excepted. Offline policy still blocks remote loads.");
+            } else {
+                println!("Blocked by default: cross-origin content can share identifiers.");
+            }
+            Ok(Startup::Done)
         }
         _ => Err(usage()),
     }
