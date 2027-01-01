@@ -164,18 +164,33 @@ mod restart {
     }
 
     fn scan(base: &Path, marker: &str) {
-        for entry in base.read_dir().unwrap() {
-            let entry = entry.unwrap();
-            if entry.file_type().unwrap().is_dir() {
-                scan(&entry.path(), marker);
-            } else if entry.file_type().unwrap().is_file() {
-                let bytes = fs::read(entry.path()).unwrap();
+        // A live engine can remove a journal between readdir and open.
+        // Require a complete pass, including after the persistent process exits.
+        let start = Instant::now();
+        while let Err(error) = scan_once(base, marker) {
+            assert!(
+                error.kind() == io::ErrorKind::NotFound && start.elapsed() < Duration::from_secs(5),
+                "incomplete marker scan: {error}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn scan_once(base: &Path, marker: &str) -> io::Result<()> {
+        for entry in base.read_dir()? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                scan_once(&entry.path(), marker)?;
+            } else if kind.is_file() {
+                let bytes = fs::read(entry.path())?;
                 assert!(
                     !bytes.windows(marker.len()).any(|b| b == marker.as_bytes()),
                     "private marker persisted"
                 );
             }
         }
+        Ok(())
     }
 
     #[test]
