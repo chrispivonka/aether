@@ -2,6 +2,9 @@
 """Exercise the host on a disposable display, never on a user's desktop."""
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import threading
 import time
 import tkinter as tk
@@ -9,6 +12,7 @@ import tkinter as tk
 from browser import Browser, HOME, WELCOME, MAC, renderer
 from check_boundary import ROOT, build_worker
 from preview import capture
+from places import Places
 
 
 def wait(root, ready):
@@ -46,6 +50,39 @@ def check(root):
     assert app.center.winfo_ismapped() and not app.page.winfo_ismapped()
     if "--capture-xvfb" in sys.argv:
         subprocess.run(["import", "-window", str(root.winfo_id()), "new-tab.png"], check=True)
+    press(f"<{mod}-d>")
+    panel = app.panel
+    panel.name.delete(0, "end")
+    panel.name.insert(0, "My start page")
+    panel.name.focus_force()
+    root.update()
+    panel.name.event_generate("<Return>")
+    root.update()
+    panel.query.set("START")
+    assert panel.selected()[1:] == ("My start page", HOME)
+    panel.rows.focus_force()
+    root.update()
+    panel.rows.event_generate("<F2>")
+    root.update()
+    assert panel.editor.winfo_ismapped()
+    panel.url.set(WELCOME)
+    panel.name.delete(0, "end")
+    panel.name.insert(0, "Welcome")
+    panel.save()
+    root.update()
+    assert panel.selected()[1:] == ("Welcome", WELCOME)
+    if "--capture-xvfb" in sys.argv:
+        with tempfile.TemporaryDirectory() as tmp:
+            image = str(Path(tmp) / "library.png")
+            subprocess.run(["import", "-window", str(panel.window.winfo_id()), image], check=True)
+            subprocess.run(["convert", "new-tab.png", image, "+append", "new-tab.png"], check=True)
+    panel.rows.focus_force()
+    root.update()
+    panel.rows.event_generate("<Delete>")
+    root.update()
+    assert not app.places.find()
+    panel.close()
+    print("LIBRARY_KEYS_OK")
     app.center.focus_force()
     root.update()
     press("<Tab>")
@@ -159,6 +196,37 @@ def check(root):
     print("TRUSTED_BAR_OK")
 
 
+def recovery(accept):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "test.sqlite"
+        store = Places(path)
+        store.configure(7, True)
+        store.checkpoint([HOME, WELCOME], 1)
+        store.db.close()
+        root = tk.Tk()
+        calls = []
+        frame = b"P6\n1 1\n255\n" + b"xyz"
+
+        def fetch(_):
+            calls.append(True)
+            return frame
+
+        with patch("browser.messagebox.askyesno", return_value=accept) as prompt:
+            app = Browser(root, None, fetch, Places(path))
+            prompt.assert_called_once()
+        wait(root, lambda: all(t.pending is None for t in app.tabs))
+        assert len(calls) == int(accept)
+        assert len(app.tabs) == (2 if accept else 1)
+        assert app.address.get() == (WELCOME if accept else HOME)
+        app.center.insert(0, "sensitive-draft-marker")
+        app.new_tab()
+        app.clear_library()
+        assert all(len(t.history) == 1 and not t.draft for t in app.tabs)
+        app.close()
+        assert b"sensitive-draft-marker" not in path.read_bytes()
+    print("RECOVERY_CONSENT_OK", accept)
+
+
 if __name__ == "__main__":
     cancelled = threading.Event()
     cancelled.set()
@@ -168,4 +236,7 @@ if __name__ == "__main__":
         pass
     else:
         raise AssertionError("Cancelled renderer was accepted")
+    subprocess.run([sys.executable, str(ROOT / "scripts/test_places.py")], check=True)
     check(tk.Tk())
+    recovery(False)
+    recovery(True)
