@@ -213,12 +213,18 @@ fn main() {
     ] {
         let scheme = target.scheme().to_owned();
         guard.blocked.borrow_mut().clear();
-        let _attempt = WebViewBuilder::new(&servo, context.clone())
+        let attempt = WebViewBuilder::new(&servo, context.clone())
             .url(target)
             .clipboard_delegate(guard.clone())
             .delegate(guard.clone())
             .build();
+        guard.select(Some(attempt.id()));
         wait(&|| guard.blocked.borrow().contains(&scheme));
+        if matches!(scheme.as_str(), "http" | "https") {
+            assert_eq!(guard.notice(), Some(offline::Blocked::Network));
+        }
+        guard.select(Some(view.id()));
+        assert_eq!(guard.notice(), None);
         println!("{scheme} intercepted");
     }
     println!("WEBVIEW_OK");

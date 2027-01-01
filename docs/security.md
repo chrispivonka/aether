@@ -84,6 +84,63 @@ Run `python3 scripts/test_places.py` for migration, locking, expiration,
 clearing and abrupt process exit. The graphical preview checks exercise
 keyboard editing and both consent choices using disposable libraries.
 
+## Third-party requests and storage
+
+Aether denies network requests in the bundled desktop and previews.
+The selected desktop window reports a network denial without displaying
+or saving the requested address. There is no telemetry client, tracker
+list, list download or automatic rule updater. The default is an exact
+origin boundary, stricter than grouping related subdomains. Policy comes
+from reviewed source and explicit local user exceptions. A future external
+list needs a documented license and publisher, authenticated versioned
+updates, rollback protection and a last-known-good fallback before use.
+
+The [profile commands](../README.md#cross-origin-exceptions) store a version
+marker under digests of the two canonical HTTPS origins. They do not create
+a request log. Digests cannot conceal predictable site names from local
+readers. The exception is directional. Removing it does not erase existing
+cookies. Clearing the top-level partition removes its exceptions as well.
+Strict blocking can break login, media, payments and embedded widgets.
+An exception can expose identifiers to that embedded party within the
+site's partition. No exception enables redirects or external navigation.
+
+### What Servo 0.9.0 exposed
+
+Run `cargo test --locked -p aether --bin aether privacy -- --nocapture`
+on Linux. Fresh processes serve synthetic documents for alpha.test and
+beta.test and a shared tracker.test iframe through the WebView resource
+callback. The fixture cancels the automatic first-party favicon request.
+The iframe reads and sets a Secure SameSite=None cookie and localStorage.
+The test compares two configurations.
+
+- When both top-level sites use the same configuration directory, the
+  second site’s iframe reads both identifiers written under the first.
+- With a different directory per top-level origin, the second site's
+  iframe starts empty. Each authorized frame retains its own records on
+  restart. A missing or revoked exception cancels the frame before
+  serving its document and leaves the other site's rule unchanged.
+
+These are embedder responses from a fixed test delegate. The production
+offline gate takes precedence over every exception. No shipping web
+navigation path currently consumes an exception to authorize a load.
+The fixture supplies a known top-level origin. Before enabling remote
+loads, bind the partition and decision to a trusted navigation lifecycle.
+Redirect targets, nested initiators, workers, WebSockets, speculative
+connections, IndexedDB, cache APIs, fingerprinting, same-origin analytics
+and DNS aliases are outside this measurement. Never infer complete
+network coverage from the resource callback.
+
+### Fresh start network check
+
+On a disposable Linux X11 display after building, run
+`xvfb-run -a python3 scripts/test_privacy.py` with strace installed.
+It traces connection and message destinations from a fresh temporary
+desktop startup through the first frame and exit. A Unix display socket
+is the positive control. Any IPv4 or IPv6 destination fails the test.
+The trace stays in a temporary directory and is not uploaded. This check
+covers startup only. It cannot establish behavior on future websites,
+other platforms or after prolonged idle time.
+
 ## Private windows
 
 The Linux launcher creates a unique workspace in the user's private

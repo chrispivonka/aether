@@ -17,6 +17,7 @@ pub fn options() -> servo::Opts {
 pub enum Blocked {
     Permission,
     Popup,
+    Network,
 }
 
 pub struct Offline {
@@ -126,7 +127,10 @@ impl WebViewDelegate for Offline {
         }
     }
 
-    fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+    fn load_web_resource(&self, view: WebView, load: WebResourceLoad) {
+        if matches!(load.request().url.as_url().scheme(), "http" | "https") {
+            self.blocked_request(&view, Blocked::Network);
+        }
         self.filter(load);
     }
 

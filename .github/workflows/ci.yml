@@ -40,7 +40,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y imagemagick bubblewrap python3-seccomp python3-tk build-essential cmake pkg-config clang libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm xvfb xauth weston libgl1-mesa-dri
+          sudo apt-get install -y strace imagemagick bubblewrap python3-seccomp python3-tk build-essential cmake pkg-config clang libclang-dev libfontconfig1-dev libgl1-mesa-dev libglib2.0-dev libx11-dev libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libudev-dev libdbus-1-dev libssl-dev libunwind-dev nasm xvfb xauth weston libgl1-mesa-dri
       - name: Install NASM on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -152,6 +152,10 @@ jobs:
           unset WAYLAND_DISPLAY WAYLAND_SOCKET
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/smoke.py
           WINIT_X11_SCALE_FACTOR=1.5 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/test_lifecycle.py
+      - name: Check fresh desktop network activity and embed exceptions
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 scripts/test_privacy.py
       - name: Check confined offline preview
         if: matrix.os == 'ubuntu-22.04'
         timeout-minutes: 4

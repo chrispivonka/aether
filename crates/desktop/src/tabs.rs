@@ -87,6 +87,9 @@ impl AppState {
             Some(crate::offline::Blocked::Permission) => {
                 "Aether · Permission denied · Requesting origin unavailable".to_owned()
             }
+            Some(crate::offline::Blocked::Network) => {
+                "Aether · Network request blocked · Offline mode".to_owned()
+            }
             Some(crate::offline::Blocked::Popup) => "Aether · Pop-up blocked".to_owned(),
             None => view.page_title().unwrap_or_else(|| "Aether".into()),
         };

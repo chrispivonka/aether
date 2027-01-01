@@ -118,6 +118,25 @@ that profile, including the bundled partition. Neither command enables
 remote browsing. Only the offline test fixture populates web origins today.
 See [profile recovery and storage boundaries](docs/security.md#local-profiles).
 
+### Cross-origin exceptions
+
+The desktop blocks remote requests, including third-party frames. While
+remote browsing stays disabled, you can inspect and manage the profile's
+exception policy offline. Close the profile first. Use two distinct HTTPS
+origins without paths, query strings or credentials.
+
+```sh
+cargo run --locked -p aether -- --profile work --check-embed https://alpha.test https://tracker.test
+cargo run --locked -p aether -- --profile work --allow-embed https://alpha.test https://tracker.test
+cargo run --locked -p aether -- --profile work --revoke-embed https://alpha.test https://tracker.test
+```
+
+The first origin is the top-level site. The second is the embedded origin.
+Rules apply to one exact pair, including ports. They never override offline
+mode. Only the local Servo fixture currently serves an excepted frame.
+Revocation blocks future access. Clear the top-level site's data to remove
+its stored identifiers and exceptions. See [measurement and limitations](docs/security.md#third-party-requests-and-storage).
+
 ### Private windows on Linux
 
 Run `cargo run --locked -p aether -- --private`. Check for **Private** at
