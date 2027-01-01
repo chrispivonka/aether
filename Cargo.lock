@@ -59,6 +59,7 @@ dependencies = [
  "rustls",
  "servo",
  "servo-embedder-traits",
+ "sha2 0.10.9",
  "softbuffer",
  "tempfile",
  "tracing",

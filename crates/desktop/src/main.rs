@@ -12,6 +12,7 @@ mod lifecycle;
 mod live;
 mod offline;
 mod preview;
+mod profile;
 mod tabs;
 mod wire;
 
@@ -37,6 +38,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     if live || std::env::args_os().any(|arg| arg == "--offline-frame") {
         return preview::run(live, std::env::args_os().any(|arg| arg == "--smoke-test"));
     }
+    let profile::Startup::Run(profile) = profile::startup()? else {
+        return Ok(());
+    };
+    let mut options = offline::options();
+    if let Some(profile) = &profile {
+        profile.configure(&mut options, None)?;
+    }
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .map_err(|_| "TLS provider already initialized")?;
@@ -44,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::with_user_event().build().map_err(|e| {
         format!("Cannot open the desktop event loop. Check the display session: {e}")
     })?;
-    let mut app = App::new(&event_loop);
+    let mut app = App::new(&event_loop, options);
     event_loop.run_app(&mut app)?;
     app.close();
     if let App::Failed(reason) = app {
@@ -74,7 +82,7 @@ struct Display {
 }
 
 enum App {
-    Initial(Waker),
+    Initial(Waker, Box<servo::Opts>),
     Running(Box<AppState>),
     Closed,
     Failed(String),
@@ -104,13 +112,17 @@ impl App {
         }
     }
 
-    fn new(event_loop: &EventLoop<WakerEvent>) -> Self {
-        Self::Initial(Waker::new(event_loop))
+    fn new(event_loop: &EventLoop<WakerEvent>, options: servo::Opts) -> Self {
+        Self::Initial(Waker::new(event_loop), Box::new(options))
     }
 }
 
 impl AppState {
-    fn open(event_loop: &winit::event_loop::ActiveEventLoop, waker: Waker) -> Result<Self, String> {
+    fn open(
+        event_loop: &winit::event_loop::ActiveEventLoop,
+        waker: Waker,
+        options: servo::Opts,
+    ) -> Result<Self, String> {
         let window = event_loop
             .create_window(Window::default_attributes().with_title("Aether"))
             .map_err(|e| format!("Could not create a native window: {e}"))?;
@@ -135,7 +147,7 @@ impl AppState {
             .make_current()
             .map_err(|e| format!("Cannot activate graphics context: {e:?}"))?;
         let servo = ServoBuilder::default()
-            .opts(offline::options())
+            .opts(options)
             .event_loop_waker(Box::new(waker))
             .build();
         servo.setup_logging();
@@ -205,8 +217,12 @@ impl AppState {
 impl ApplicationHandler<WakerEvent> for App {
     fn resumed(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         match self {
-            Self::Initial(waker) => {
-                *self = match AppState::open(event_loop, waker.clone()) {
+            Self::Initial(waker, options) => {
+                *self = match AppState::open(
+                    event_loop,
+                    waker.clone(),
+                    std::mem::take(options.as_mut()),
+                ) {
                     Ok(state) => Self::Running(Box::new(state)),
                     Err(reason) => {
                         event_loop.exit();
