@@ -27,7 +27,7 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 | Popups and privileged UI | Drop new-view requests without a builder. Deny permission prompts, protocol registration and DevTools connections. Never delegate native controls to the page. |
 | Files, downloads and external schemes | No file picker, save handler, shell launch or automatic download. Do not open external handlers. |
 | Clipboard | All offline WebViews override the system clipboard handler. Reads fail and writes and clears are ignored. This does not prove OS-level pasteboard isolation. |
-| Certificates | Keep certificate validation enabled. No override, retry over HTTP, or warning bypass. TLS behavior still needs a live fixture before enabling the network. |
+| Certificates | Keep certificate validation enabled. No override, retry over HTTP, or warning bypass. The local TLS test below exercises rejection. Trusted retry UI is still pending. |
 
 ## Reproduce
 
@@ -171,6 +171,37 @@ window or establish that the pixels are trustworthy. Keep remote browsing off.
 Use `xvfb-run -a /usr/bin/python3 scripts/preview.py --smoke` to check the frame
 and window mapping on a headless Linux desktop. Inspect the page visually on
 a real display to verify orientation and content.
+
+## Navigation and TLS on loopback
+
+Run `cargo test --locked -p aether --test navigation -- --nocapture` on
+Linux with Python 3 and OpenSSL available. The integration test starts
+two ephemeral IPv4 loopback listeners, creates a temporary certificate
+and uses a disposable Servo profile. It never installs the certificate.
+Only this test executable can authorize the fixed fixture requests.
+The desktop and preview allow only a non-redirected GET of the exact
+bundled document. Address submissions never authorize a web load.
+
+- The local server sends two redirects and checks the exact request order.
+  **Servo 0.9.0 reports the original URL at both redirect callbacks.**
+  The final WebView URL is correct after commit. The original URL cannot
+  authorize the next hop. Keep redirects blocked in the browser until the
+  destination can be checked before each request. The test alone permits
+  two redirects from the fixed start route. A second chain must stop
+  before the server sees its destination.
+- A separate endpoint closes without headers. Servo must show a network
+  error. The HTTPS endpoint must receive two certificate alerts and no
+  application requests when the test opens the same HTTPS URL twice.
+  The retry uses a new view with the same certificate policy.
+- Servo's default certificate document includes a temporary exception
+  control. The test sends an empty POST to its protocol and requires
+  interception on each attempt. No exception is granted. Before enabling
+  remote pages, replace that document with a host-controlled error and
+  explicit retry that preserves the HTTPS URL and validation settings.
+
+These are transport and policy tests. They leave desktop network access
+disabled. The isolation test separately covers link activation, scripted
+navigation, auxiliary windows and blocked resource schemes.
 
 ## Evidence still required before remote content
 

@@ -193,9 +193,18 @@ fn main() {
     wait(&|| guard.navigations.get() > 0);
     assert_eq!(view.url(), Some(aether_core::start_page()));
     println!("Script navigation denied");
+    let before = guard.navigations.get();
+    view.evaluate_javascript(
+        "const anchor = document.createElement('a'); anchor.href='https://127.0.0.1:49155/click'; document.body.append(anchor); anchor.click();",
+        |_| {},
+    );
+    wait(&|| guard.navigations.get() > before);
+    assert_eq!(view.url(), Some(aether_core::start_page()));
+    println!("Link navigation denied");
     // Test each resource independently. The page CSP and navigation gate
     // should not mask a regression in Servo's lower-level resource hook.
     for target in [
+        "chrome:allowcert".parse().unwrap(),
         "data:text/html,<title>Unexpected</title>".parse().unwrap(),
         url::Url::from_file_path(&canary).unwrap(),
         "http://127.0.0.1:49155/test".parse().unwrap(),

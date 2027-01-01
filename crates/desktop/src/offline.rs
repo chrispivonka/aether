@@ -40,7 +40,12 @@ impl Offline {
 
     fn filter(&self, load: WebResourceLoad) {
         let url = load.request().url.as_url();
-        if aether_core::allows_navigation(url) {
+        // The bundled document never needs redirects, method changes or
+        // privileged protocol requests (including certificate exceptions).
+        if !load.request().is_redirect
+            && load.request().method.as_str() == "GET"
+            && aether_core::allows_navigation(url)
+        {
             return;
         }
         #[cfg(test)]
