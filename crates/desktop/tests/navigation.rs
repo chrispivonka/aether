@@ -35,6 +35,14 @@ impl WebViewDelegate for Fixture {
         self.policy.notify_load_status_changed(view, status);
     }
 
+    fn request_permission(&self, view: WebView, request: servo::PermissionRequest) {
+        self.policy.request_permission(view, request);
+    }
+
+    fn request_create_new(&self, view: WebView, request: servo::CreateNewWebViewRequest) {
+        self.policy.request_create_new(view, request);
+    }
+
     fn request_navigation(&self, view: WebView, request: servo::NavigationRequest) {
         self.policy.request_navigation(view, request);
     }
@@ -108,7 +116,14 @@ fn local_navigation() {
     let mut options = offline::options();
     options.config_dir = Some(profile.path().to_owned());
     assert!(options.temporary_storage && !options.ignore_certificate_errors);
-    let servo = ServoBuilder::default().opts(options).build();
+    let prefs = servo::Preferences {
+        dom_notification_enabled: true,
+        ..Default::default()
+    };
+    let servo = ServoBuilder::default()
+        .opts(options)
+        .preferences(prefs)
+        .build();
     let changes = Rc::new(Cell::new(0));
     let sink = changes.clone();
     let policy = Rc::new(offline::Offline::new(move |_| sink.set(sink.get() + 1)));
@@ -155,6 +170,31 @@ fn local_navigation() {
     assert_eq!(foreground.url(), Some(aether_core::start_page()));
     assert!(!foreground.can_go_back() && !foreground.can_go_forward());
     println!("Verified background redirect isolation");
+    page.evaluate_javascript(
+        r#"
+        const child = document.createElement("iframe");
+        document.body.append(child);
+        const nested = child.contentWindow;
+        nested.open("about:blank");
+        nested.Notification.requestPermission().then(result => document.title = result);
+    "#,
+        |_| {},
+    );
+    wait(&servo, "nested popup rejected", || policy.popups.get() == 1);
+    wait(&servo, "background permission denied", || {
+        page.page_title().as_deref() == Some("denied")
+    });
+    assert_eq!(policy.permissions.get(), 1);
+    assert_eq!(policy.notice(), None);
+    assert_eq!(changes.get(), 0);
+    policy.select(Some(page.id()));
+    page.evaluate_javascript("window.open('about:blank');", |_| {});
+    wait(&servo, "active pop-up notice", || {
+        policy.notice() == Some(offline::Blocked::Popup)
+    });
+    assert!(changes.get() > 0);
+    policy.select(Some(foreground.id()));
+    assert_eq!(policy.notice(), None);
     let _blocked = open(http.join("blocked").unwrap());
     wait(&servo, "blocked redirect", || fixture.denied.get());
     let failed = open(http.join("failure").unwrap());

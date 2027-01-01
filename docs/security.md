@@ -203,6 +203,21 @@ These are transport and policy tests. They leave desktop network access
 disabled. The isolation test separately covers link activation, scripted
 navigation, auxiliary windows and blocked resource schemes.
 
+## Permission and pop-up denials
+
+Servo 0.9.0 gives the host a WebView and a permission feature. The
+requesting frame's origin is unavailable. Aether denies requests immediately
+and discards new-window requests. The selected tab's window title reports
+the block without attributing it to the top-level URL. Selection changes
+and new loads clear that notice. No prompts or grants are retained.
+
+The Linux navigation test enables the Notification API only in its disposable
+Servo instance. An iframe in a hidden tab opens a pop-up and requests
+notification permission. The test checks both host callbacks, the denied
+JavaScript result and an unchanged foreground UI. It also checks that
+selecting the requesting view exposes a subsequent pop-up denial and
+switching away clears it. This fixture uses a same-origin child.
+
 ## Evidence still required before remote content
 
 1. Record the OS, architecture, engine version and actual parent and child process privileges. Verify that the renderer cannot access another disposable profile's file or initiate a direct loopback connection outside the broker. Confirm native permissions and clipboard access remain under host control.
