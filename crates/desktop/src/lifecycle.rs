@@ -22,18 +22,34 @@ impl AppState {
     // Feed synthetic geometry through the same handlers as OS events. Do this
     // before requesting a real resize, so completion still requires a new frame.
     fn check_geometry(&mut self) {
-        let original = self.view.size();
+        use crate::tabs::Action;
+        let first = self.tabs.active().id();
+        for _ in 0..3 {
+            assert!(self.tab_action(Action::Create));
+            assert_ne!(first, self.tabs.active().id());
+            assert!(self.tab_action(Action::Previous));
+            assert_eq!(first, self.tabs.active().id());
+            assert!(self.tab_action(Action::Next));
+            assert!(self.tab_action(Action::Close));
+            assert_eq!(first, self.tabs.active().id());
+        }
+        assert!(!self.tab_action(Action::Close));
+        println!("Tab churn and final close verified");
+        let original = self.tabs.active().size();
         for empty in [PhysicalSize::new(0, 480), PhysicalSize::new(640, 0)] {
             self.resize(empty);
             assert!(!self.drawable);
-            assert_eq!(self.view.size(), original);
+            assert_eq!(self.tabs.active().size(), original);
         }
         let scale = self.display.window.scale_factor();
         let alternate = if scale < 1.5 { 1.5 } else { 1.0 };
         self.change_scale(alternate);
-        assert_eq!(self.view.hidpi_scale_factor().get(), alternate as f32);
+        assert_eq!(
+            self.tabs.active().hidpi_scale_factor().get(),
+            alternate as f32
+        );
         self.change_scale(scale);
-        assert_eq!(self.view.hidpi_scale_factor().get(), scale as f32);
+        assert_eq!(self.tabs.active().hidpi_scale_factor().get(), scale as f32);
         assert!(self.drawable);
         println!("Synthetic zero-size and scale round trip passed");
     }

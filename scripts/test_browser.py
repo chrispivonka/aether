@@ -29,8 +29,56 @@ def check(root):
     root.update()
     root.focus_force()
     root.update()
+    mod = "Command" if MAC else "Control"
+
+    def press(sequence):
+        root.event_generate(sequence)
+        root.update()
+
+    original = app.tab
+    app.open(WELCOME)
+    # The result is queued on the main thread after the tab switch.
+    app.new_tab()
+    wait(root, lambda: original.pending is None)
+    assert original.title == "Welcome" and app.tab.title == "New tab"
+    assert app.address.get() == HOME and app.back.instate(["disabled"])
+    assert app.rows.curselection() == (1,) and app.stop.instate(["disabled"])
+    assert app.center.winfo_ismapped() and not app.page.winfo_ismapped()
     if "--capture-xvfb" in sys.argv:
         subprocess.run(["import", "-window", str(root.winfo_id()), "new-tab.png"], check=True)
+    app.center.insert(0, "tab two draft")
+    press("<Control-Tab>")
+    assert app.tab is original and app.address.get() == WELCOME
+    assert app.back.instate(["!disabled"])
+    press("<Control-Shift-Tab>")
+    assert app.center.get() == "tab two draft"
+    app.toggle.invoke()
+    root.update()
+    assert not app.side.winfo_ismapped() and root.focus_get() == app.toggle
+    app.toggle.invoke()
+    root.update()
+    assert app.side.winfo_ismapped() and root.focus_get() == app.rows
+    press("<Up>")
+    assert app.tab is original and app.rows.curselection() == (0,)
+    press(f"<{mod}-9>")
+    assert app.center.get() == "tab two draft"
+    app.open(WELCOME)
+    stale = app.tab.pending
+    app.close_tab()
+    assert stale.is_set()
+    app.results.put((stale, None, frame))
+    wait(root, app.results.empty)
+    assert app.tab is original and app.tab.history == [HOME, WELCOME]
+    for _ in range(8):
+        press(f"<{mod}-t>")
+        assert len(app.tabs) == 2 and app.tab.history == [HOME]
+        press(f"<{mod}-w>")
+        assert len(app.tabs) == 1 and app.tab is original
+    app.new_tab()
+    app.step(-1)
+    app.close_tab()
+    root.update()
+    assert app.tab.history == [HOME]
     root.event_generate("<Command-l>" if MAC else "<Control-l>")
     root.update()
     assert root.focus_get() == app.address and app.address.selection_present()
@@ -46,9 +94,9 @@ def check(root):
     app.center.focus_force()
     root.update()
     submit(app.center, "https://example.org/")
-    assert app.history == [HOME] and "disabled" in app.status.get()
+    assert app.tab.history == [HOME] and "disabled" in app.status.get()
     submit(app.center, WELCOME)
-    wait(root, lambda: app.pending is None)
+    wait(root, lambda: app.tab.pending is None)
     assert app.address.get() == WELCOME and app.page.winfo_ismapped()
     fake = tk.Entry(app.page)
     fake.insert(0, "https://imitator.invalid/")
@@ -60,29 +108,29 @@ def check(root):
     app.back.invoke()
     assert app.address.get() == HOME
     app.forward.invoke()
-    wait(root, lambda: app.pending is None)
+    wait(root, lambda: app.tab.pending is None)
     assert app.address.get() == WELCOME
     app.reload.invoke()
-    wait(root, lambda: app.pending is None)
-    assert app.history == [HOME, WELCOME]
+    wait(root, lambda: app.tab.pending is None)
+    assert app.tab.history == [HOME, WELCOME]
     app.back.invoke()
     app.forward.invoke()
-    token = app.pending
+    token = app.tab.pending
     app.stop.invoke()
     assert token.is_set()
     app.results.put((token, 1, frame))
     wait(root, app.results.empty)
-    assert app.address.get() == HOME and app.index == 0
+    assert app.address.get() == HOME and app.tab.index == 0
     app.fetch = lambda _: None
     app.forward.invoke()
-    wait(root, lambda: app.pending is None)
+    wait(root, lambda: app.tab.pending is None)
     assert app.address.get() == HOME and "unavailable" in app.status.get()
     if "--confined" in sys.argv:
         app.fetch = renderer(build_worker())
         app.open_demo.invoke()
-        wait(root, lambda: app.pending is None)
-        assert app.address.get() == WELCOME and app.photo.width() == 480
-    app.close()
+        wait(root, lambda: app.tab.pending is None)
+        assert app.address.get() == WELCOME and app.tab.photo.width() == 480
+    app.close_tab()
     print("TRUSTED_BAR_OK")
 
 
