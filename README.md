@@ -78,6 +78,24 @@ See the [screen reader checks](docs/accessibility.md) for platform gaps.
 
 The sidebar and live WebViews are still separate while #8 is in progress.
 
+### Local profiles
+
+The desktop uses temporary storage by default. To opt in, run
+`cargo run --locked -p aether -- --profile work`. Names accept 1–32
+lowercase ASCII letters, digits and hyphens. Close the profile before
+using either deletion command. These commands delete data and exit.
+
+```sh
+cargo run --locked -p aether -- --profile work --clear-site-data https://example.test:8443
+cargo run --locked -p aether -- --profile work --clear-site-data all
+```
+
+Supply a canonical HTTP(S) origin with no path, search parameters or
+fragment. The port matters. The second command removes all site data in
+that profile, including the bundled partition. Neither command enables
+remote browsing. Only the offline test fixture populates web origins today.
+See [profile recovery and storage boundaries](docs/security.md#local-profiles).
+
 ### Reproducing and updating builds
 
 The stable channel follows Rust releases. The initial lockfile and core tests used Rust 1.101.0 on Linux x86-64. CI prints the actual compiler commit and host for each run. For comparison with that baseline, install `rustup toolchain install 1.101.0` and run `cargo +1.101.0 test --locked -p aether-core`.

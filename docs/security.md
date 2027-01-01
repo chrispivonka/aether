@@ -16,6 +16,47 @@ Servo 0.9.0 [initializes runtime options](https://github.com/servo/servo/blob/v0
 | Primary | Linux arm64 | Same architecture exclusion as macOS arm64. Runtime unverified. |
 | Secondary | Windows x86-64 | This Servo sandbox is unavailable. Keep the same bundled-only restriction. Native verification pending. |
 
+## Local profiles
+
+Named profiles are opt-in for the desktop only. The Tk preview and worker
+do not inherit them. The base is `~/Library/Application Support/Aether`
+on macOS, `%LOCALAPPDATA%\Aether` on Windows and `$XDG_DATA_HOME/Aether`
+on Linux (default `~/.local/share/Aether`). Each `profile-NAME` uses the
+user's local filesystem. Unix directories require private permissions.
+Windows inherits the local user's ACL. File contents may be plaintext.
+A digest in a filename does not hide a site's identity from local readers.
+
+The host holds a nonblocking exclusive file lock from initialization through
+Servo shutdown or deletion. If busy, close the other process and retry.
+The OS releases locks after a crash. Never unlink a lock to force access.
+
+- Version 1 initializes only an empty directory under lock. A synced
+  temporary marker is renamed into place before creating site data. No
+  existing unversioned data is imported. Future migrations must validate
+  the source version, stage and verify a copy, and keep the original
+  recoverable until the new version is committed.
+- On a missing, damaged or unsupported marker, preserve the entire
+  directory. Use a new profile name to resume. With all instances closed,
+  move the damaged directory aside before restoring a known-good backup
+  of the same version. Do not edit the marker or merge individual databases.
+  Follow the same procedure for engine database damage. The host validates
+  the layout version and cannot repair Servo databases.
+- Each Servo instance uses one directory in `sites`. The desktop uses
+  `bundled`. The Linux fixture uses the SHA-256 hex digest of the canonical
+  origin, including nondefault port. Servo's domain-wide clear API would
+  group multiple origins together. Instead the offline command removes a
+  complete partition or the entire sites directory. On interrupted deletion
+  retry before opening. This is logical removal, not secure disk erasure.
+
+Run `cargo test --locked -p aether --bin aether profile:: -- --nocapture`.
+On Linux the parent test invokes the child-only helper eight times in
+fresh processes. Responses are synthetic. Verify persistent cookies and
+localStorage across two names and two ports before and after both clears.
+The fixture does not authorize loading websites. Before #6 permits remote
+content, ensure each renderer stays in its assigned partition across
+redirects, nested frames and tab changes. Multiple origins must never share
+the bundled instance.
+
 ## Browser policy
 
 [Offline](../crates/desktop/src/offline.rs) is installed on Servo and each WebView. [Core policy](../crates/core/src/lib.rs) compares the complete target with the bundled document. The start page also restricts resources via CSP.
