@@ -71,6 +71,11 @@ Closing the final tab closes the window.
   open local destinations. Each preview tab stores independent host history,
   snapshot and load state. These snapshots do not retain a live WebView.
 
+In the Tk preview, F6 cycles through the address bar, visible tab list and
+page. Shift+F6 reverses direction. Tab and Shift+Tab move between enabled
+controls. Ctrl+L (Command+L on macOS) goes directly to the address bar.
+See the [screen reader checks](docs/accessibility.md) for platform gaps.
+
 The sidebar and live WebViews are still separate while #8 is in progress.
 
 ### Reproducing and updating builds
