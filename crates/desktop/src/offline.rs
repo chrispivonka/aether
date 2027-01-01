@@ -11,7 +11,18 @@ pub fn options() -> servo::Opts {
     }
 }
 
+// Servo 0.9 supplies the containing WebView, not the requesting frame's
+// origin. Never use the top-level URL or page title as an origin substitute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blocked {
+    Permission,
+    Popup,
+}
+
 pub struct Offline {
+    notice: std::cell::Cell<Option<Blocked>>,
+    #[cfg(test)]
+    pub permissions: std::cell::Cell<usize>,
     redraw: Box<dyn Fn(bool)>,
     pub ime: Option<Box<dyn Fn(bool)>>,
     active_view: std::cell::Cell<Option<servo::WebViewId>>,
@@ -28,6 +39,9 @@ impl Offline {
     pub fn new(redraw: impl Fn(bool) + 'static) -> Self {
         Self {
             redraw: Box::new(redraw),
+            notice: Default::default(),
+            #[cfg(test)]
+            permissions: Default::default(),
             ime: None,
             active_view: Default::default(),
             active_ime: Default::default(),
@@ -41,8 +55,20 @@ impl Offline {
     }
 
     pub fn select(&self, view: Option<servo::WebViewId>) {
+        self.notice.set(None);
         self.active_ime.set(None);
         self.active_view.set(view);
+    }
+
+    pub fn notice(&self) -> Option<Blocked> {
+        self.notice.get()
+    }
+
+    fn blocked_request(&self, view: &WebView, reason: Blocked) {
+        if self.active_view.get() == Some(view.id()) && self.notice() != Some(reason) {
+            self.notice.set(Some(reason));
+            (self.redraw)(false);
+        }
     }
 
     fn visible(&self, view: &WebView) -> bool {
@@ -114,8 +140,11 @@ impl WebViewDelegate for Offline {
         }
     }
 
-    fn request_permission(&self, _: WebView, request: servo::PermissionRequest) {
+    fn request_permission(&self, view: WebView, request: servo::PermissionRequest) {
         request.deny();
+        self.blocked_request(&view, Blocked::Permission);
+        #[cfg(test)]
+        self.permissions.set(self.permissions.get() + 1);
     }
 
     fn request_protocol_handler(
@@ -127,16 +156,20 @@ impl WebViewDelegate for Offline {
         request.deny();
     }
 
-    fn request_create_new(&self, _: WebView, request: servo::CreateNewWebViewRequest) {
+    fn request_create_new(&self, view: WebView, request: servo::CreateNewWebViewRequest) {
         // Servo rejects a popup when the request is dropped without creating a view.
         drop(request);
+        self.blocked_request(&view, Blocked::Popup);
         #[cfg(test)]
         self.popups.set(self.popups.get() + 1);
     }
 
-    fn notify_load_status_changed(&self, view: WebView, _: LoadStatus) {
+    fn notify_load_status_changed(&self, view: WebView, status: LoadStatus) {
         if !self.visible(&view) {
             return;
+        }
+        if status == LoadStatus::Started {
+            self.notice.set(None);
         }
         (self.redraw)(false);
     }

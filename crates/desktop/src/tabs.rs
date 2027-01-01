@@ -83,7 +83,13 @@ impl AppState {
             Some(url) if aether_core::allows_navigation(&url) => "aether://welcome",
             _ => "Offline",
         };
-        let title = view.page_title().unwrap_or_else(|| "Aether".into());
+        let title = match self.delegate.upgrade().and_then(|policy| policy.notice()) {
+            Some(crate::offline::Blocked::Permission) => {
+                "Aether · Permission denied · Requesting origin unavailable".to_owned()
+            }
+            Some(crate::offline::Blocked::Popup) => "Aether · Pop-up blocked".to_owned(),
+            None => view.page_title().unwrap_or_else(|| "Aether".into()),
+        };
         let status = if matches!(
             view.load_status(),
             LoadStatus::Started | LoadStatus::HeadParsed
