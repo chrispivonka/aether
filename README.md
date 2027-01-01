@@ -44,7 +44,7 @@ Use the centered field or the toolbar to open `aether://welcome` for a
 confined Servo snapshot. Home returns to `aether://newtab`. Back, Forward,
 Reload and Stop operate on these two local destinations. Use Ctrl+L and
 Ctrl+R (Command on Mac), Alt+Left/Right (Command+[ or ] on Mac), and Escape.
-History lasts only for the current window.
+Back and Forward keep their navigation stacks in memory.
 
 Tk owns the fields, buttons, status and history outside the fixed image.
 Only the host picks a destination. Both fields pass explicit submissions
@@ -53,6 +53,28 @@ search, DNS or network access. A failed or stopped snapshot cannot commit
 history. The worker checks the bundled URL before returning pixels. No
 addresses come from pixel content. The preview does not support redirects,
 remote sites, interactive page input or Windows yet.
+
+### Bookmarks, history and crash recovery
+
+Open **Library** in the Tk sidebar or press Ctrl+Shift+O. Use Command
+on macOS. Ctrl+D opens the bookmark editor for the committed page.
+Choose New tab or Welcome by address and press Save. Type to search,
+press Down to enter the list, then Enter to open, F2 to edit a bookmark
+or Delete to remove a row. Escape closes the library.
+
+By default bookmarks last until exit and visit logging is off. For a
+local library run `python3 scripts/browser.py --profile work` with the
+same Python used for the preview. Choose 1, 7, 30 or 90 days in Library
+to log successful visits. Choosing 0 erases the visit log. **Clear all**
+also removes bookmarks, back/forward stacks and saved recovery data,
+and switches both retention settings off. Open tabs remain open.
+
+In a named preview profile, enable **Offer crash recovery** to remember
+up to 50 tabs and the selected position. Larger sessions are not saved.
+After an interruption choose whether to reopen them. The offer is consumed
+once and recording recovery data pauses until a clean restart. Normal exit
+discards the session. Only the two bundled routes can be saved or reopened.
+The native winit desktop and its private windows do not access this library.
 
 ### Tabs
 

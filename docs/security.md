@@ -57,6 +57,33 @@ content, ensure each renderer stays in its assigned partition across
 redirects, nested frames and tab changes. Multiple origins must never share
 the bundled instance.
 
+## Preview library
+
+The Tk host uses an in-memory SQLite connection unless given an explicit
+profile name. Named libraries live in `preview-NAME/library.sqlite` under
+the Aether base described above. This is separate from the native profile
+and from worker storage. The Tk launcher rejects private-mode flags.
+Native private windows never run the Tk host or contribute records.
+
+The database uses exclusive locking, private parent directories and
+transactional migration from a bookmarks-only schema (v1) to v2. Unknown
+versions fail closed. Close other instances before reopening. Preserve a
+damaged library and choose a fresh name instead of editing its version.
+Bookmark labels and visit times can be sensitive. Files are local plaintext.
+Deletion does not erase external backups or guarantee physical erasure.
+
+Only committed new-tab and welcome routes can be logged. The history
+cutoff is enforced at startup, on reads and writes and every minute while
+running. Recovery stores ordered route identifiers and selection only.
+No form fields, drafts, images, permissions or navigation stacks are
+serialized. Recovery requires both prior opt-in and confirmation after
+an interruption. Before prompting, the host consumes the record in a
+transaction. A second crash during recovery cannot reopen the same set.
+
+Run `python3 scripts/test_places.py` for migration, locking, expiration,
+clearing and abrupt process exit. The graphical preview checks exercise
+keyboard editing and both consent choices using disposable libraries.
+
 ## Private windows
 
 The Linux launcher creates a unique workspace in the user's private
