@@ -46,15 +46,40 @@ def check(root):
     assert app.center.winfo_ismapped() and not app.page.winfo_ismapped()
     if "--capture-xvfb" in sys.argv:
         subprocess.run(["import", "-window", str(root.winfo_id()), "new-tab.png"], check=True)
+    app.center.focus_force()
+    root.update()
+    press("<Tab>")
+    assert root.focus_get() == app.open_demo
+    press("<F6>")
+    assert root.focus_get() == app.address and app.address.selection_present()
+    press("<F6>")
+    assert root.focus_get() == app.rows
+    press("<Return>")
+    assert root.focus_get() == app.center
+    press("<Shift-F6>")
+    assert root.focus_get() == app.rows
+    press("<F6>")
+    assert root.focus_get() == app.center
     app.center.insert(0, "tab two draft")
     press("<Control-Tab>")
     assert app.tab is original and app.address.get() == WELCOME
     assert app.back.instate(["!disabled"])
+    assert root.focus_get() == app.stage
+    press("<F6>")
+    assert root.focus_get() == app.address
+    press("<Shift-F6>")
+    assert root.focus_get() == app.stage
     press("<Control-Shift-Tab>")
     assert app.center.get() == "tab two draft"
     app.toggle.invoke()
     root.update()
     assert not app.side.winfo_ismapped() and root.focus_get() == app.toggle
+    press("<F6>")
+    assert root.focus_get() == app.center and app.center.get() == "tab two draft"
+    press("<Shift-F6>")
+    assert root.focus_get() == app.address
+    press("<Escape>")
+    assert root.focus_get() == app.center
     app.toggle.invoke()
     root.update()
     assert app.side.winfo_ismapped() and root.focus_get() == app.rows

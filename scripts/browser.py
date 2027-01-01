@@ -109,7 +109,7 @@ class Browser:
                             darkcolor="#202e48", fieldbackground="#202e48",
                             insertcolor="#ffffff", padding=(9, 4))
             style.map("TEntry", bordercolor=[("focus", "#6de2d6")])
-            style.configure("Welcome.TButton", foreground="#0a2532", background="#85e5d9",
+            style.configure("Welcome.TButton", focuscolor="#0a2532", foreground="#0a2532", background="#85e5d9",
                             padding=(16, 9), font=("DejaVu Sans", 10, "bold"))
             style.map("Welcome.TButton", background=[("active", "#b2fff2")])
             style.configure("TLabel", foreground="#aebddd", font=("DejaVu Sans", 9))
@@ -151,7 +151,8 @@ class Browser:
                 lambda: self.select((self.tabs.index(self.tab)+d) % len(self.tabs), sidebar=True)))
         self.rows.bind("<Return>", lambda _: self.focus_page())
         ttk.Button(self.side, text="Close tab", command=self.close_tab).pack(fill="x", pady=6)
-        self.stage = tk.Frame(root, bg="#101932", takefocus=True)
+        self.stage = tk.Frame(root, bg="#101932", highlightthickness=2,
+                              highlightbackground="#101932", highlightcolor="#6de2d6")
         self.stage.pack(fill="both", expand=True)
         self.page = tk.Label(self.stage, borderwidth=0, highlightthickness=0)
         self.page.bind("<Button-1>", lambda _: self.focus_page())
@@ -172,6 +173,8 @@ class Browser:
                     "<F5>": self.refresh, "<Escape>": self.escape,
                     "<Command-bracketleft>" if MAC else "<Alt-Left>": lambda: self.move(-1),
                     "<Command-bracketright>" if MAC else "<Alt-Right>": lambda: self.move(1)}
+        bindings.update({"<F6>": lambda: self.cycle_focus(1),
+                         "<Shift-F6>": lambda: self.cycle_focus(-1)})
         bindings.update({f"<{mod}-t>": self.new_tab, f"<{mod}-w>": self.close_tab,
                          f"<{mod}-Shift-S>": self.toggle_sidebar,
                          "<Control-Tab>": lambda: self.step(1),
@@ -252,6 +255,24 @@ class Browser:
             self.home.coords(tag, w/2, h*.49+offset)
         self.home.itemconfigure("field", width=min(520, w*.7))
 
+    def cycle_focus(self, direction):
+        # Group children by their top-level container, including canvas controls.
+        group = self.root.focus_get()
+        while group and group.master != self.root:
+            group = group.master
+        regions = [(self.address.master, self.focus_address)]
+        if self.side.winfo_ismapped():
+            regions.append((self.side, self.rows.focus_set))
+        regions.append((self.stage, self.content_target().focus_set))
+        for index, (container, _) in enumerate(regions):
+            if group == container:
+                regions[(index + direction) % len(regions)][1]()
+                return
+        self.focus_address()
+
+    def content_target(self):
+        return self.center if self.home.winfo_manager() else self.stage
+
     def focus_address(self):
         self.address.focus_set()
         self.address.selection_range(0, "end")
@@ -266,7 +287,7 @@ class Browser:
 
     def focus_page(self):
         self.restore()
-        self.stage.focus_set()
+        self.content_target().focus_set()
 
     def submit(self, field):
         self.cancel()
@@ -370,6 +391,7 @@ class Browser:
         self.page.place_forget()
         self.home.pack_forget()
         self.center.delete(0, "end")
+        self.stage.configure(takefocus=url != HOME)
         if url == HOME:
             self.center.insert(0, self.tab.draft)
             self.home.pack(fill="both", expand=True)
